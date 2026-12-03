@@ -1,0 +1,70 @@
+plugins {
+    id 'java'
+    id 'com.github.johnrengelman.shadow' version '8.1.1'
+}
+
+group = 'org.truetranslation'
+version = '0.7.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(11)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+def omegatJarPath = project.findProperty('omegatJar') ?: System.getenv('OMEGAT_JAR')
+
+dependencies {
+    if (omegatJarPath) {
+        compileOnly files(omegatJarPath)
+    } else {
+        compileOnly fileTree(dir: 'libs', include: ['*.jar'])
+    }
+
+    compileOnly 'org.codehaus.groovy:groovy-all:3.0.21'
+
+    implementation 'org.apache.poi:poi-ooxml:5.3.0'
+    implementation 'org.odftoolkit:odfdom-java:0.12.0'
+    implementation 'org.apache.commons:commons-csv:1.11.0'
+    implementation 'info.picocli:picocli:4.7.6'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 11
+}
+
+shadowJar {
+    archiveBaseName.set('omegat-plugin-tabular-export')
+    archiveClassifier.set('')
+    mergeServiceFiles()
+
+    relocate 'org.apache.commons.io', 'org.truetranslation.omegat.tabularexport.shaded.commons.io'
+    relocate 'org.apache.commons.compress', 'org.truetranslation.omegat.tabularexport.shaded.commons.compress'
+    relocate 'org.apache.commons.collections4', 'org.truetranslation.omegat.tabularexport.shaded.commons.collections4'
+    relocate 'org.apache.commons.csv', 'org.truetranslation.omegat.tabularexport.shaded.commons.csv'
+
+    manifest {
+        attributes(
+            'OmegaT-Plugins': 'org.truetranslation.omegat.tabularexport.TabularExportPlugin',
+            'Plugin-Name': findProperty('plugin.name') ?: 'Export OmegaT project',
+            'Plugin-Version': project.version,
+            'Plugin-Category': findProperty('plugin.category') ?: 'file',
+            'Plugin-Link': findProperty('plugin.link') ?: '',
+            'Plugin-Author': findProperty('plugin.author') ?: '',
+            'Plugin-Description': findProperty('plugin.description') ?: '',
+            'Plugin-License': findProperty('plugin.license') ?: '',
+            'Main-Class': 'org.truetranslation.omegat.tabularexport.cli.TabularExportCli'
+        )
+    }
+}
+
+test {
+    useJUnitPlatform()
+}
