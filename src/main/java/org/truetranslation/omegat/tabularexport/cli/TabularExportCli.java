@@ -1,8 +1,13 @@
 package org.truetranslation.omegat.tabularexport.cli;
 
 import org.omegat.core.Core;
-import org.omegat.core.data.ProjectFactory;
 import org.omegat.core.data.ProjectProperties;
+import org.omegat.core.data.RealProject;
+import org.omegat.filters2.master.PluginUtils;
+import org.omegat.filters2.master.FilterMaster;
+import org.omegat.util.Preferences;
+import org.omegat.util.ProjectFileStorage;
+import org.omegat.util.RuntimePreferences;
 import org.truetranslation.omegat.tabularexport.Messages;
 import org.truetranslation.omegat.tabularexport.config.ExportConfig;
 import org.truetranslation.omegat.tabularexport.core.ExportService;
@@ -11,7 +16,6 @@ import org.truetranslation.omegat.tabularexport.model.ExportLayout;
 import org.truetranslation.omegat.tabularexport.model.ExportScope;
 import org.truetranslation.omegat.tabularexport.model.FallbackNotice;
 import org.truetranslation.omegat.tabularexport.model.TagMode;
-import org.omegat.util.ProjectFileStorage;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -55,6 +59,9 @@ public class TabularExportCli implements Callable<Integer> {
     @Option(names = {"--strict"}, description = "Fail with non-zero exit code if any fallback is triggered")
     private boolean strict;
 
+    @Option(names = {"--config-dir"}, description = "OmegaT configuration directory")
+    private Path configDir;
+
     @Override
     public Integer call() throws Exception {
         if (!Files.isDirectory(projectDir)) {
@@ -75,9 +82,35 @@ public class TabularExportCli implements Callable<Integer> {
         if (tagMode != null) config.setTagMode(tagMode);
         if (outputDir != null) config.setOutputDir(outputDir);
 
+        if (configDir != null) {
+            RuntimePreferences.setConfigDir(configDir.toAbsolutePath().toString());
+        }
+        Preferences.init();
+        PluginUtils.loadPlugins(Collections.emptyMap());
+        FilterMaster.setFilterClasses(PluginUtils.getFilterClasses());
         Core.initializeConsole(Collections.emptyMap());
         ProjectProperties props = ProjectFileStorage.loadProjectProperties(projectDir.toFile());
-        ProjectFactory.loadProject(props, true);
+
+        boolean hasProjectFilters = props.getProjectFilters() != null;
+        boolean hasProjectSrx = props.getProjectSRX() != null;
+
+        if (props.getProjectFilters() == null) {
+            gen.core.filters.Filters filters = Preferences.getFilters();
+            if (filters == null) {
+                filters = org.omegat.filters2.master.FilterMaster.createDefaultFiltersConfig();
+            }
+            props.setProjectFilters(filters);
+        }
+        if (props.getProjectSRX() == null) {
+            org.omegat.core.segmentation.SRX srx = Preferences.getSRX();
+            if (srx == null) {
+                srx = org.omegat.core.segmentation.SRX.getDefault();
+            }
+            props.setProjectSRX(srx);
+        }
+        RealProject project = new RealProject(props);
+        Core.setProject(project);
+        project.loadProject(true);
 
         try {
             ExportService.ExportResult result = service.runExport(Core.getProject(), config, file, null, strict);
@@ -90,7 +123,9 @@ public class TabularExportCli implements Callable<Integer> {
             System.err.println(e.getMessage());
             return 2;
         } finally {
-            ProjectFactory.closeProject();
+            if (Core.getProject() != null && Core.getProject().isProjectLoaded()) {
+                Core.getProject().closeProject();
+            }
         }
     }
 
