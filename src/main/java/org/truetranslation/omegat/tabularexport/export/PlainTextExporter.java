@@ -38,6 +38,7 @@ public class PlainTextExporter implements TabularExporter {
         TextOptions opts = ctx.getConfig().getTextOptions();
         boolean combine = opts.isCombineParagraphs();
         boolean headers = opts.isIncludeHeaders();
+        Set<Integer> skippedTagOnly = ctx.getSkippedTagOnlySegments();
 
         try (BufferedWriter writer = Files.newBufferedWriter(target, StandardCharsets.UTF_8)) {
             boolean firstBlock = true;
@@ -46,8 +47,7 @@ public class PlainTextExporter implements TabularExporter {
 
             for (ExportRow row : rows) {
                 String block = formatRow(ctx.getColumns(), row, headers);
-                // A gap between exported segments (range, filter, typed order) always starts a new paragraph.
-                boolean gap = prevSeg >= 0 && row.getSegmentNumber() != prevSeg + 1;
+                boolean gap = hasRealGap(prevSeg, row.getSegmentNumber(), skippedTagOnly);
                 prevSeg = row.getSegmentNumber();
                 if (combine) {
                     if ((row.isParagraphStart() || gap) && paragraphBuf.length() > 0) {
@@ -68,6 +68,15 @@ public class PlainTextExporter implements TabularExporter {
                 writeBlock(writer, paragraphBuf.toString(), firstBlock, opts);
             }
         }
+    }
+
+    private static boolean hasRealGap(int prevSeg, int curSeg, Set<Integer> skippedTagOnly) {
+        if (prevSeg < 0 || curSeg == prevSeg + 1) return false;
+        if (curSeg < prevSeg) return true;
+        for (int s = prevSeg + 1; s < curSeg; s++) {
+            if (!skippedTagOnly.contains(s)) return true;
+        }
+        return false;
     }
 
     private String formatRow(List<ExportContext.ResolvedColumn> cols, ExportRow row, boolean includeHeaders) {

@@ -10,21 +10,26 @@ public final class ChoiceDialog extends JDialog {
     private ChoiceDialog(Window owner, String title, String message, int messageType, String[] rawLabels, int defaultIndex) {
         super(owner, title, ModalityType.APPLICATION_MODAL);
 
-        JTextArea area = new JTextArea(message);
+        String html = message.startsWith("<html>") ? message : toHtml(message);
+        JEditorPane area = new JEditorPane("text/html", html);
         area.setEditable(false);
-        area.setLineWrap(true);
-        area.setWrapStyleWord(true);
         area.setOpaque(false);
-        area.setColumns(52);
-        area.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
+        area.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+        Font labelFont = UIManager.getFont("Label.font");
+        if (labelFont != null) area.setFont(labelFont);
+        area.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+
+        int wrapWidth = 540;
+        area.setSize(new Dimension(wrapWidth, Short.MAX_VALUE));
+        Dimension pref = area.getPreferredSize();
+
         JScrollPane scroll = new JScrollPane(area);
         scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getViewport().setOpaque(false);
         scroll.setOpaque(false);
-        Dimension natural = area.getPreferredSize();
-        area.setSize(new Dimension(natural.width, Short.MAX_VALUE));
-        Dimension pref = area.getPreferredSize();
-        scroll.setPreferredSize(new Dimension(pref.width + 24, Math.min(pref.height + 8, 320)));
+        scroll.setPreferredSize(new Dimension(wrapWidth + 24, Math.min(pref.height + 16, 420)));
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         JButton defaultButton = null;
@@ -50,6 +55,15 @@ public final class ChoiceDialog extends JDialog {
         UiUtils.installEscapeClose(this);
         pack();
         setLocationRelativeTo(owner);
+    }
+
+    private static String toHtml(String text) {
+        String escaped = text
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\n", "<br>");
+        return "<html><body style='margin:0;'>" + escaped + "</body></html>";
     }
 
     private static String iconKey(int type) {

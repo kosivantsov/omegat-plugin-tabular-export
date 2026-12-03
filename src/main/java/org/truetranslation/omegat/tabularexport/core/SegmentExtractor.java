@@ -1,6 +1,7 @@
 package org.truetranslation.omegat.tabularexport.core;
 
 import org.omegat.core.data.IProject;
+import org.omegat.core.data.ProtectedPart;
 import org.omegat.core.data.SourceTextEntry;
 import org.omegat.core.data.TMXEntry;
 import org.omegat.gui.editor.IEditorFilter;
@@ -27,14 +28,17 @@ public class SegmentExtractor {
         public final Map<String, List<ExportRow>> rowsByFile;
         public final List<FallbackNotice> fallbacks;
         public final List<Integer> exportedSorted;
+        public final Set<Integer> skippedTagOnlySegments;
         public final int totalSegments;
 
         public ExtractionResult(List<ExportRow> rows, Map<String, List<ExportRow>> rowsByFile,
-                                List<FallbackNotice> fallbacks, List<Integer> exportedSorted, int totalSegments) {
+                                List<FallbackNotice> fallbacks, List<Integer> exportedSorted,
+                                Set<Integer> skippedTagOnlySegments, int totalSegments) {
             this.rows = rows;
             this.rowsByFile = rowsByFile;
             this.fallbacks = fallbacks;
             this.exportedSorted = exportedSorted;
+            this.skippedTagOnlySegments = skippedTagOnlySegments;
             this.totalSegments = totalSegments;
         }
     }
@@ -74,6 +78,7 @@ public class SegmentExtractor {
         SimpleDateFormat dateFmt = new SimpleDateFormat(config.getDateFormat());
         List<ExportRow> allRows = new ArrayList<>();
         Map<String, List<ExportRow>> byFile = new LinkedHashMap<>();
+        Set<Integer> skippedTagOnly = new HashSet<>();
 
         for (IProject.FileInfo fi : project.getProjectFiles()) {
             String filePath = fi.filePath;
@@ -88,11 +93,20 @@ public class SegmentExtractor {
                 if (useFilter && !activeFilter.allowed(ste)) {
                     continue;
                 }
+                if (config.isSkipTagOnly() && isTagOnly(ste)) {
+                    skippedTagOnly.add(segNum);
+                    continue;
+                }
                 ExportRow row = buildRow(project, ste, filePath, config, dateFmt);
                 allRows.add(row);
                 byFile.computeIfAbsent(filePath, k -> new ArrayList<>()).add(row);
                 if (typedOrder) bySeg.put(segNum, row);
             }
+        }
+
+        if (!skippedTagOnly.isEmpty()) {
+            fallbacks.add(new FallbackNotice("SKIPPED_TAG_ONLY",
+                Messages.format("fallback.skippedTagOnly", skippedTagOnly.size())));
         }
 
         List<ExportRow> finalRows = allRows;
@@ -105,7 +119,16 @@ public class SegmentExtractor {
         }
 
         List<Integer> sorted = allRows.stream().map(ExportRow::getSegmentNumber).sorted().collect(Collectors.toList());
-        return new ExtractionResult(finalRows, byFile, fallbacks, sorted, totalSegments);
+        return new ExtractionResult(finalRows, byFile, fallbacks, sorted, skippedTagOnly, totalSegments);
+    }
+
+    private static boolean isTagOnly(SourceTextEntry ste) {
+        String rawSrc = ste.getSrcText();
+        StringBuilder allTags = new StringBuilder();
+        for (ProtectedPart pp : ste.getProtectedParts()) {
+            allTags.append(pp.getTextInSourceSegment());
+        }
+        return rawSrc.equals(allTags.toString());
     }
 
     private ExportRow buildRow(IProject project, SourceTextEntry ste, String filePath, ExportConfig config, SimpleDateFormat dateFmt) {
@@ -115,15 +138,39 @@ public class SegmentExtractor {
 
         boolean isEmptyTrans = (rawTgt != null && rawTgt.isEmpty());
         boolean isUntranslated = (rawTgt == null);
+        ExportRow.TranslationState state = isUntranslated
+            ? ExportRow.TranslationState.UNTRANSLATED
+            : (isEmptyTrans ? ExportRow.TranslationState.EMPTY : ExportRow.TranslationState.TRANSLATED);
+
+        List<String> protectedParts = new ArrayList<>();
+        for (ProtectedPart pp : ste.getProtectedParts()) {
+            protectedParts.add(pp.getTextInSourceSegment());
+        }
 
         String src = TagProcessor.process(rawSrc, config.getTagMode(), config.getTagPlaceholder());
+        String realTgt = (isUntranslated || isEmptyTrans)
+            ? ""
+            : TagProcessor.process(rawTgt, config.getTagMode(), config.getTagPlaceholder());
+
         String tgt;
+        String effectiveRawTgt;
         if (isUntranslated) {
-            tgt = "";
+            tgt = config.isUntranslatedSubEnabled()
+                ? config.getUntranslatedSubText().replace("${source}", src)
+                : "";
+            effectiveRawTgt = config.isUntranslatedSubEnabled()
+                ? config.getUntranslatedSubText().replace("${source}", rawSrc)
+                : "";
         } else if (isEmptyTrans) {
-            tgt = config.getEmptyTranslationMarker();
+            tgt = config.isEmptySubEnabled()
+                ? config.getEmptySubText().replace("${source}", src)
+                : "";
+            effectiveRawTgt = config.isEmptySubEnabled()
+                ? config.getEmptySubText().replace("${source}", rawSrc)
+                : "";
         } else {
-            tgt = TagProcessor.process(rawTgt, config.getTagMode(), config.getTagPlaceholder());
+            tgt = realTgt;
+            effectiveRawTgt = rawTgt;
         }
 
         String status = isUntranslated
@@ -136,6 +183,7 @@ public class SegmentExtractor {
 
         StringBuilder altUniq = new StringBuilder();
         if (isUntranslated) altUniq.append("NT ");
+        else if (isEmptyTrans) altUniq.append("E ");
         if ("FIRST".equals(dup)) altUniq.append("1 ");
         else if ("NEXT".equals(dup)) altUniq.append("+ ");
         if (isAlt) altUniq.append("a");
@@ -167,15 +215,15 @@ public class SegmentExtractor {
         vals.put(ExportField.LINKED, (tmx != null && tmx.linked != null) ? tmx.linked.name() : "");
         vals.put(ExportField.ORIGIN, extractOriginSafely(tmx));
         vals.put(ExportField.SRC_CHARS, Integer.toString(src.length()));
-        vals.put(ExportField.TGT_CHARS, Integer.toString(tgt.length()));
+        vals.put(ExportField.TGT_CHARS, Integer.toString(realTgt.length()));
         vals.put(ExportField.SRC_WORDS, Integer.toString(countWords(src)));
-        vals.put(ExportField.TGT_WORDS, Integer.toString(countWords(tgt)));
+        vals.put(ExportField.TGT_WORDS, Integer.toString(countWords(realTgt)));
 
         return new ExportRow(
             ste.entryNum(), filePath, ste.isParagraphStart(), isDup, isAlt,
             tmx != null && tmx.note != null && !tmx.note.isEmpty(),
             ste.getComment() != null && !ste.getComment().isEmpty(),
-            creationTs, changeTs, vals
+            creationTs, changeTs, state, rawSrc, rawTgt, effectiveRawTgt, protectedParts, vals
         );
     }
 

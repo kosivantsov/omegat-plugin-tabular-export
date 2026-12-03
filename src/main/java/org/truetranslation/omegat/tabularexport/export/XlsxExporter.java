@@ -131,11 +131,8 @@ public class XlsxExporter implements TabularExporter {
         int rIdx = 2;
         for (ExportRow row : rows) {
             Row excelRow = sheet.createRow(rIdx++);
-            boolean para = cfg.isMarkParagraphStart() && row.isParagraphStart();
-            boolean dup = cfg.isMarkNonUnique() && row.isDuplicate();
-            boolean alt = cfg.isMarkAlternative() && row.isAlternative();
-            boolean note = cfg.isMarkNotesComments() && (row.hasNote() || row.hasComment());
-            String baseKey = (para ? "P" : "") + (dup ? "D" : "") + (alt ? "A" : "") + (note ? "N" : "");
+            SpreadsheetStyleHelper.RowStyleFlags flags = SpreadsheetStyleHelper.decide(cfg, row);
+            String baseKey = flags.styleKey();
 
             for (int c = 0; c < ctx.getColumns().size(); c++) {
                 ExportField field = ctx.getColumns().get(c).field;
@@ -144,19 +141,19 @@ public class XlsxExporter implements TabularExporter {
                     Double num = row.getNumericValue(field);
                     if (num != null) cell.setCellValue(num);
                     else cell.setCellValue(row.get(field));
-                    cell.setCellStyle(styleCache.computeIfAbsent(baseKey, k -> buildRowStyle(wb, para, dup, alt, note, (short) -1)));
+                    cell.setCellStyle(styleCache.computeIfAbsent(baseKey, k -> buildRowStyle(wb, flags, (short) -1)));
                 } else if (field.isDate()) {
                     long ts = row.getTimestamp(field);
                     if (ts > 0L) {
                         cell.setCellValue(new Date(ts));
-                        cell.setCellStyle(styleCache.computeIfAbsent(baseKey + "|DT", k -> buildRowStyle(wb, para, dup, alt, note, dateFormatIdx)));
+                        cell.setCellStyle(styleCache.computeIfAbsent(baseKey + "|DT", k -> buildRowStyle(wb, flags, dateFormatIdx)));
                     } else {
                         cell.setCellValue("");
-                        cell.setCellStyle(styleCache.computeIfAbsent(baseKey, k -> buildRowStyle(wb, para, dup, alt, note, (short) -1)));
+                        cell.setCellStyle(styleCache.computeIfAbsent(baseKey, k -> buildRowStyle(wb, flags, (short) -1)));
                     }
                 } else {
                     cell.setCellValue(row.get(field));
-                    cell.setCellStyle(styleCache.computeIfAbsent(baseKey, k -> buildRowStyle(wb, para, dup, alt, note, (short) -1)));
+                    cell.setCellStyle(styleCache.computeIfAbsent(baseKey, k -> buildRowStyle(wb, flags, (short) -1)));
                 }
             }
         }
@@ -165,23 +162,23 @@ public class XlsxExporter implements TabularExporter {
         }
     }
 
-    private CellStyle buildRowStyle(Workbook wb, boolean para, boolean dup, boolean alt, boolean note, short dateFormatIdx) {
+    private CellStyle buildRowStyle(Workbook wb, SpreadsheetStyleHelper.RowStyleFlags flags, short dateFormatIdx) {
         CellStyle style = wb.createCellStyle();
         style.setWrapText(true);
         style.setVerticalAlignment(VerticalAlignment.CENTER);
         if (dateFormatIdx >= 0) style.setDataFormat(dateFormatIdx);
-        if (para) style.setBorderTop(BorderStyle.MEDIUM);
-        if (alt) {
+        if (flags.paragraphStart) style.setBorderTop(BorderStyle.MEDIUM);
+        if (flags.alternative) {
             Font f = wb.createFont();
             f.setBold(true);
             f.setItalic(true);
             style.setFont(f);
             style.setBorderLeft(BorderStyle.THICK);
         }
-        if (note) {
+        if (flags.notesComments) {
             style.setFillForegroundColor(IndexedColors.LIGHT_CORNFLOWER_BLUE.getIndex());
             style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-        } else if (dup) {
+        } else if (flags.nonUnique) {
             style.setFillForegroundColor(IndexedColors.LEMON_CHIFFON.getIndex());
             style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
         }

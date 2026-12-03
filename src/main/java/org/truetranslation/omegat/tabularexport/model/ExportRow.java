@@ -1,10 +1,18 @@
 package org.truetranslation.omegat.tabularexport.model;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
 public final class ExportRow {
+    public enum TranslationState {
+        UNTRANSLATED,
+        EMPTY,
+        TRANSLATED
+    }
+
     private final int segmentNumber;
     private final String filePath;
     private final boolean paragraphStart;
@@ -14,12 +22,20 @@ public final class ExportRow {
     private final boolean hasComment;
     private final long creationTimestamp;
     private final long changeTimestamp;
+    private final TranslationState translationState;
+    private final String rawSource;
+    private final String rawTarget;
+    private final String effectiveTarget;
+    private final List<String> protectedParts;
     private final Map<ExportField, String> values;
 
     public ExportRow(
         int segmentNumber, String filePath, boolean paragraphStart, boolean duplicate,
         boolean alternative, boolean hasNote, boolean hasComment,
-        long creationTimestamp, long changeTimestamp, Map<ExportField, String> values
+        long creationTimestamp, long changeTimestamp,
+        TranslationState translationState, String rawSource, String rawTarget,
+        String effectiveTarget, List<String> protectedParts,
+        Map<ExportField, String> values
     ) {
         this.segmentNumber = segmentNumber;
         this.filePath = filePath;
@@ -30,6 +46,13 @@ public final class ExportRow {
         this.hasComment = hasComment;
         this.creationTimestamp = creationTimestamp;
         this.changeTimestamp = changeTimestamp;
+        this.translationState = translationState;
+        this.rawSource = rawSource;
+        this.rawTarget = rawTarget;
+        this.effectiveTarget = effectiveTarget;
+        this.protectedParts = protectedParts != null
+            ? Collections.unmodifiableList(new ArrayList<>(protectedParts))
+            : Collections.emptyList();
         this.values = Collections.unmodifiableMap(new EnumMap<>(values));
     }
 
@@ -42,6 +65,11 @@ public final class ExportRow {
     public boolean hasComment() { return hasComment; }
     public long getCreationTimestamp() { return creationTimestamp; }
     public long getChangeTimestamp() { return changeTimestamp; }
+    public TranslationState getTranslationState() { return translationState; }
+    public String getRawSource() { return rawSource; }
+    public String getRawTarget() { return rawTarget; }
+    public String getEffectiveTarget() { return effectiveTarget; }
+    public List<String> getProtectedParts() { return protectedParts; }
 
     public long getTimestamp(ExportField field) {
         if (field == ExportField.CREATION_DATE) return creationTimestamp;

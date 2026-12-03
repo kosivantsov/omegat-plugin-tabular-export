@@ -14,6 +14,12 @@ public class TabularExportPlugin {
             @Override
             public void onApplicationStartup() {
                 JMenuItem item = new JMenuItem(Messages.plain("menu.export"));
+                item.setEnabled(Core.getProject() != null && Core.getProject().isProjectLoaded());
+                CoreEvents.registerProjectChangeListener(eventType ->
+                    SwingUtilities.invokeLater(() ->
+                        item.setEnabled(Core.getProject() != null && Core.getProject().isProjectLoaded())
+                    )
+                );
                 item.addActionListener(e -> {
                     if (!Core.getProject().isProjectLoaded()) {
                         JOptionPane.showMessageDialog(

@@ -2,6 +2,7 @@ package org.truetranslation.omegat.tabularexport.gui;
 
 import org.omegat.core.Core;
 import org.truetranslation.omegat.tabularexport.Messages;
+import org.truetranslation.omegat.tabularexport.Mnemonic;
 import org.truetranslation.omegat.tabularexport.config.ExportConfig;
 import org.truetranslation.omegat.tabularexport.core.ExportService;
 import org.truetranslation.omegat.tabularexport.core.ExportValidationException;
@@ -19,7 +20,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.List;
-import java.util.stream.Collectors;
 
 public class TabularExportDialog extends JDialog {
     private static final int ROW_HEIGHT = 28;
@@ -28,17 +28,28 @@ public class TabularExportDialog extends JDialog {
     private ExportConfig config;
     private final ExportService service = new ExportService();
     private final Map<String, TabularExporter> exporters;
+    private int labelColWidth = 220;
 
     private JComboBox<String> formatCombo;
     private JComboBox<ExportLayout> layoutCombo;
     private JComboBox<ExportScope> scopeCombo;
     private JPanel rangeRowPanel;
     private JTextField rangeField;
+    private JToggleButton advancedToggleBtn;
+    private JPanel advancedPanel;
+
     private JPanel onlyFilteredRowPanel;
     private JCheckBox onlyFilteredCheck;
+    private JCheckBox skipTagOnlyCheck;
+    private JPanel tagModeRowPanel;
     private JComboBox<TagMode> tagModeCombo;
     private JPanel placeholderRowPanel;
     private JTextField placeholderField;
+    private JCheckBox untranslatedSubCheck;
+    private JTextField untranslatedSubField;
+    private JButton insertSourceBtn;
+    private JCheckBox emptySubCheck;
+    private JTextField emptySubField;
     private JTextField outputDirField;
     private JTextField filenameField;
     private JCheckBox keepOpenCheck;
@@ -47,6 +58,8 @@ public class TabularExportDialog extends JDialog {
     private JPanel csvOptionsPanel;
     private JPanel txtOptionsPanel;
     private JPanel sheetOptionsPanel;
+    private JPanel xliffOptionsPanel;
+    private JPanel colPanel;
 
     private JTextField csvSepField;
     private JTextField csvQuoteField;
@@ -66,6 +79,14 @@ public class TabularExportDialog extends JDialog {
     private JCheckBox sheetAltCheck;
     private JCheckBox sheetNotesCheck;
 
+    private JCheckBox xliffLowercaseCheck;
+    private JCheckBox xliffPreserveSpaceCheck;
+    private JTextField xliffCommentNoteField;
+    private JTextField xliffNoteNoteField;
+    private JCheckBox xliffFilenameMarkerCheck;
+    private JCheckBox xliffRainbowCheck;
+    private JCheckBox xliffRainbowApprovedCheck;
+
     private ColumnTableModel columnTableModel;
     private JTable columnTable;
     private VariablesReferenceDialog varsDialog;
@@ -84,7 +105,8 @@ public class TabularExportDialog extends JDialog {
         keepOpenCheck.addActionListener(e -> saveKeepOpenPreference());
         UiUtils.installEscapeClose(this);
         setResizable(true);
-        setSize(860, 820);
+        setMinimumSize(new Dimension(820, 180));
+        pack();
         setLocationRelativeTo(owner);
     }
 
@@ -95,8 +117,8 @@ public class TabularExportDialog extends JDialog {
         topContainer = new JPanel();
         topContainer.setLayout(new BoxLayout(topContainer, BoxLayout.Y_AXIS));
 
-        JPanel form = new JPanel();
-        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        JPanel basicForm = new JPanel();
+        basicForm.setLayout(new BoxLayout(basicForm, BoxLayout.Y_AXIS));
 
         formatCombo = new JComboBox<>(exporters.keySet().toArray(new String[0]));
         layoutCombo = new JComboBox<>(ExportLayout.values());
@@ -104,10 +126,27 @@ public class TabularExportDialog extends JDialog {
         rangeField = new JTextField();
         rangeField.setToolTipText(Messages.plain("dialog.tooltip.range"));
         onlyFilteredCheck = UiUtils.checkBox(Messages.get("dialog.label.onlyFiltered"));
+        skipTagOnlyCheck = UiUtils.checkBox(Messages.get("dialog.label.skipTagOnly"));
         tagModeCombo = new JComboBox<>(TagMode.values());
         placeholderField = new JTextField();
+        untranslatedSubCheck = UiUtils.checkBox(Messages.get("dialog.label.untranslatedSub.active"));
+        untranslatedSubField = new JTextField();
+        untranslatedSubField.setToolTipText(Messages.plain("dialog.tooltip.subToken"));
+        insertSourceBtn = new JButton("Insert ${source}");
+        insertSourceBtn.addActionListener(e -> {
+            untranslatedSubField.setText("${source}");
+            markDirty();
+        });
+        emptySubCheck = UiUtils.checkBox(Messages.get("dialog.label.emptySub.active"));
+        emptySubField = new JTextField();
+        emptySubField.setToolTipText(Messages.plain("dialog.tooltip.subToken"));
         outputDirField = new JTextField();
         filenameField = new JTextField();
+
+        labelColWidth = Math.max(220, Math.max(
+            untranslatedSubCheck.getPreferredSize().width + 8,
+            Math.max(emptySubCheck.getPreferredSize().width + 8, skipTagOnlyCheck.getPreferredSize().width + 8)
+        ));
 
         JButton defFormatBtn = makeDefaultBtn("default.format", "dialog.label.format", "dialog.button.setDefault.format",
             () -> (String) formatCombo.getSelectedItem());
@@ -119,28 +158,61 @@ public class TabularExportDialog extends JDialog {
         JButton browseBtn = UiUtils.button(Messages.get("dialog.button.browse"));
         browseBtn.addActionListener(e -> browseOutputDir());
 
-        form.add(labeledRow("dialog.label.format", formatCombo, withRightButton(formatCombo, defFormatBtn)));
-        form.add(labeledRow("dialog.label.layout", layoutCombo, withRightButton(layoutCombo, defLayoutBtn)));
-        form.add(labeledRow("dialog.label.scope", scopeCombo, withRightButton(scopeCombo, defScopeBtn)));
+        basicForm.add(labeledRow("dialog.label.format", formatCombo, withRightButton(formatCombo, defFormatBtn)));
+        basicForm.add(labeledRow("dialog.label.layout", layoutCombo, withRightButton(layoutCombo, defLayoutBtn)));
+        basicForm.add(labeledRow("dialog.label.scope", scopeCombo, withRightButton(scopeCombo, defScopeBtn)));
         rangeRowPanel = labeledRow("dialog.label.range", rangeField, rangeField);
-        form.add(rangeRowPanel);
+        basicForm.add(rangeRowPanel);
+
         onlyFilteredRowPanel = labeledRow(null, null, onlyFilteredCheck);
-        form.add(onlyFilteredRowPanel);
-        form.add(labeledRow("dialog.label.tagMode", tagModeCombo, tagModeCombo));
+        basicForm.add(onlyFilteredRowPanel);
+
+        //~ advancedToggleBtn = new JToggleButton();
+        //~ advancedToggleBtn.setSelected(true);
+        //~ UiUtils.apply(advancedToggleBtn, Messages.get("dialog.button.hideAdvanced"));
+        //~ advancedToggleBtn.addActionListener(e -> updateDynamicControls());
+        advancedToggleBtn = new JToggleButton();
+        advancedToggleBtn.setSelected(ExportConfig.loadShowAdvancedOptions());
+        applyButtonText(advancedToggleBtn, Messages.get(
+            advancedToggleBtn.isSelected() ? "dialog.button.hideAdvanced" : "dialog.button.showAdvanced"));
+        advancedToggleBtn.addActionListener(e -> {
+            saveShowAdvancedPreference();
+            updateDynamicControls();
+        });
+        JPanel toggleRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
+        toggleRow.add(advancedToggleBtn);
+        toggleRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, ROW_HEIGHT + 8));
+        basicForm.add(toggleRow);
+
+        advancedPanel = new JPanel();
+        advancedPanel.setLayout(new BoxLayout(advancedPanel, BoxLayout.Y_AXIS));
+
+        JPanel advForm = new JPanel();
+        advForm.setLayout(new BoxLayout(advForm, BoxLayout.Y_AXIS));
+        tagModeRowPanel = labeledRow("dialog.label.tagMode", tagModeCombo, tagModeCombo);
+        advForm.add(tagModeRowPanel);
         placeholderRowPanel = labeledRow("dialog.label.tagPlaceholder", placeholderField, placeholderField);
-        form.add(placeholderRowPanel);
-        form.add(labeledRow("dialog.label.outputDir", outputDirField, withRightButton(outputDirField, browseBtn)));
-        form.add(labeledRow("dialog.label.filenameTemplate", filenameField, filenameField));
+        advForm.add(placeholderRowPanel);
+        advForm.add(checkWithFieldRow(skipTagOnlyCheck, new JPanel()));
+        advForm.add(checkWithFieldRow(untranslatedSubCheck, withRightButton(untranslatedSubField, insertSourceBtn)));
+        advForm.add(checkWithFieldRow(emptySubCheck, emptySubField));
+        advForm.add(labeledRow("dialog.label.outputDir", outputDirField, withRightButton(outputDirField, browseBtn)));
+        advForm.add(labeledRow("dialog.label.filenameTemplate", filenameField, filenameField));
 
         csvOptionsPanel = buildCsvOptionsPanel();
         txtOptionsPanel = buildTxtOptionsPanel();
         sheetOptionsPanel = buildSheetOptionsPanel();
+        xliffOptionsPanel = buildXliffOptionsPanel();
 
-        topContainer.add(form);
-        topContainer.add(Box.createVerticalStrut(6));
-        topContainer.add(csvOptionsPanel);
-        topContainer.add(txtOptionsPanel);
-        topContainer.add(sheetOptionsPanel);
+        advancedPanel.add(advForm);
+        advancedPanel.add(Box.createVerticalStrut(6));
+        advancedPanel.add(csvOptionsPanel);
+        advancedPanel.add(txtOptionsPanel);
+        advancedPanel.add(sheetOptionsPanel);
+        advancedPanel.add(xliffOptionsPanel);
+
+        topContainer.add(basicForm);
+        topContainer.add(advancedPanel);
 
         columnTableModel = new ColumnTableModel(config.getColumnSpecs(), this::markDirty);
         columnTable = new JTable(columnTableModel);
@@ -150,10 +222,10 @@ public class TabularExportDialog extends JDialog {
         columnTable.getColumnModel().getColumn(2).setPreferredWidth(70);
 
         JScrollPane tableScroll = new JScrollPane(columnTable);
-        tableScroll.setPreferredSize(new Dimension(780, 260));
-        tableScroll.setMinimumSize(new Dimension(500, 180));
+        tableScroll.setPreferredSize(new Dimension(780, 240));
+        tableScroll.setMinimumSize(new Dimension(500, 160));
 
-        JPanel colPanel = new JPanel(new BorderLayout(5, 5));
+        colPanel = new JPanel(new BorderLayout(5, 5));
         colPanel.setBorder(BorderFactory.createTitledBorder(Messages.plain("dialog.section.columns")));
         colPanel.add(tableScroll, BorderLayout.CENTER);
 
@@ -205,15 +277,25 @@ public class TabularExportDialog extends JDialog {
         attachListeners();
     }
 
-    /** A label (with mnemonic taken from the bundle key) next to a field. A null key gives an empty label. */
     private JPanel labeledRow(String labelKey, Component labelFor, JComponent field) {
         JPanel row = new JPanel(new BorderLayout(8, 0));
         row.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
         JLabel lbl = new JLabel();
         if (labelKey != null) UiUtils.apply(lbl, Messages.get(labelKey), labelFor);
-        lbl.setPreferredSize(new Dimension(200, ROW_HEIGHT));
+        lbl.setPreferredSize(new Dimension(labelColWidth, ROW_HEIGHT));
         field.setPreferredSize(new Dimension(field.getPreferredSize().width, ROW_HEIGHT));
         row.add(lbl, BorderLayout.WEST);
+        row.add(field, BorderLayout.CENTER);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, ROW_HEIGHT + 4));
+        return row;
+    }
+
+    private JPanel checkWithFieldRow(JCheckBox check, JComponent field) {
+        JPanel row = new JPanel(new BorderLayout(8, 0));
+        row.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+        check.setPreferredSize(new Dimension(labelColWidth, ROW_HEIGHT));
+        field.setPreferredSize(new Dimension(field.getPreferredSize().width, ROW_HEIGHT));
+        row.add(check, BorderLayout.WEST);
         row.add(field, BorderLayout.CENTER);
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, ROW_HEIGHT + 4));
         return row;
@@ -260,6 +342,14 @@ public class TabularExportDialog extends JDialog {
             }
         });
         return btn;
+    }
+
+    private void saveShowAdvancedPreference() {
+        try {
+            ExportConfig.saveShowAdvancedOptions(advancedToggleBtn.isSelected());
+        } catch (Exception ex) {
+            showError(Messages.format("msg.configSaveError", ex.getMessage()));
+        }
     }
 
     private void saveKeepOpenPreference() {
@@ -329,6 +419,46 @@ public class TabularExportDialog extends JDialog {
         return p;
     }
 
+    private JPanel buildXliffOptionsPanel() {
+        JPanel p = new JPanel();
+        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        p.setBorder(BorderFactory.createTitledBorder(Messages.plain("dialog.section.xliffOptions")));
+
+        xliffLowercaseCheck = UiUtils.checkBox(Messages.get("xliff.opt.lowercaseLangs"));
+        xliffPreserveSpaceCheck = UiUtils.checkBox(Messages.get("xliff.opt.preserveSpace"));
+        xliffCommentNoteField = new JTextField("omegat-comment");
+        xliffNoteNoteField = new JTextField("omegat-note");
+        xliffFilenameMarkerCheck = UiUtils.checkBox(Messages.get("xliff.opt.filenameMarker"));
+        xliffRainbowCheck = UiUtils.checkBox(Messages.get("xliff.opt.rainbow"));
+        xliffRainbowApprovedCheck = UiUtils.checkBox(Messages.get("xliff.opt.rainbowApproved"));
+
+        JPanel topChecks = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+        topChecks.add(xliffLowercaseCheck);
+        topChecks.add(xliffPreserveSpaceCheck);
+        topChecks.add(xliffFilenameMarkerCheck);
+        topChecks.setMaximumSize(new Dimension(Integer.MAX_VALUE, ROW_HEIGHT + 4));
+        p.add(topChecks);
+
+        p.add(labeledRow("xliff.label.commentNoteFrom", xliffCommentNoteField, xliffCommentNoteField));
+        p.add(labeledRow("xliff.label.noteNoteFrom", xliffNoteNoteField, xliffNoteNoteField));
+
+        JPanel rnbChecks = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+        rnbChecks.add(xliffRainbowCheck);
+        rnbChecks.add(xliffRainbowApprovedCheck);
+        rnbChecks.setMaximumSize(new Dimension(Integer.MAX_VALUE, ROW_HEIGHT + 4));
+        p.add(rnbChecks);
+        return p;
+    }
+
+    private static void applyButtonText(AbstractButton btn, String raw) {
+        Mnemonic m = Mnemonic.parse(raw);
+        btn.setText(m.text);
+        if (m.hasKey()) {
+            btn.setMnemonic(Character.toUpperCase(m.key));
+            btn.setDisplayedMnemonicIndex(m.index);
+        }
+    }
+
     private void attachListeners() {
         formatCombo.addActionListener(e -> onProfileSelectorChanged());
         layoutCombo.addActionListener(e -> onProfileSelectorChanged());
@@ -341,13 +471,20 @@ public class TabularExportDialog extends JDialog {
         };
         rangeField.getDocument().addDocumentListener(dl);
         placeholderField.getDocument().addDocumentListener(dl);
+        untranslatedSubField.getDocument().addDocumentListener(dl);
+        emptySubField.getDocument().addDocumentListener(dl);
         outputDirField.getDocument().addDocumentListener(dl);
         filenameField.getDocument().addDocumentListener(dl);
         csvSepField.getDocument().addDocumentListener(dl);
         csvQuoteField.getDocument().addDocumentListener(dl);
         txtCustomSepField.getDocument().addDocumentListener(dl);
+        xliffCommentNoteField.getDocument().addDocumentListener(dl);
+        xliffNoteNoteField.getDocument().addDocumentListener(dl);
 
         onlyFilteredCheck.addActionListener(e -> markDirty());
+        skipTagOnlyCheck.addActionListener(e -> markDirty());
+        untranslatedSubCheck.addActionListener(e -> { updateDynamicControls(); markDirty(); });
+        emptySubCheck.addActionListener(e -> { updateDynamicControls(); markDirty(); });
         tagModeCombo.addActionListener(e -> { updateDynamicControls(); markDirty(); });
         csvQuotePolicyCombo.addActionListener(e -> markDirty());
         csvEscapeCombo.addActionListener(e -> markDirty());
@@ -360,6 +497,11 @@ public class TabularExportDialog extends JDialog {
         sheetDupCheck.addActionListener(e -> markDirty());
         sheetAltCheck.addActionListener(e -> markDirty());
         sheetNotesCheck.addActionListener(e -> markDirty());
+        xliffLowercaseCheck.addActionListener(e -> markDirty());
+        xliffPreserveSpaceCheck.addActionListener(e -> markDirty());
+        xliffFilenameMarkerCheck.addActionListener(e -> markDirty());
+        xliffRainbowCheck.addActionListener(e -> { updateDynamicControls(); markDirty(); });
+        xliffRainbowApprovedCheck.addActionListener(e -> markDirty());
     }
 
     private void markDirty() {
@@ -458,6 +600,17 @@ public class TabularExportDialog extends JDialog {
         }
     }
 
+    private void saveDefaults(Path target, String msgKey) {
+        try {
+            config.saveProfileTo(target);
+            dirty = false;
+            JOptionPane.showMessageDialog(this, Messages.format(msgKey, config.getProfileKey(), target),
+                Messages.plain("dialog.title"), JOptionPane.INFORMATION_MESSAGE);
+        } catch (Exception ex) {
+            showError(Messages.format("msg.configSaveError", ex.getMessage()));
+        }
+    }
+
     private void removeDefaults() {
         syncAllFromUi();
         RemoveDefaultsDialog dlg = new RemoveDefaultsDialog(this, config.getProfileKey());
@@ -497,8 +650,13 @@ public class TabularExportDialog extends JDialog {
             scopeCombo.setSelectedItem(config.getScope());
             rangeField.setText(config.getRange());
             onlyFilteredCheck.setSelected(config.isOnlyFiltered());
+            skipTagOnlyCheck.setSelected(config.isSkipTagOnly());
             tagModeCombo.setSelectedItem(config.getTagMode());
             placeholderField.setText(config.getTagPlaceholder());
+            untranslatedSubCheck.setSelected(config.isUntranslatedSubEnabled());
+            untranslatedSubField.setText(config.getUntranslatedSubText());
+            emptySubCheck.setSelected(config.isEmptySubEnabled());
+            emptySubField.setText(config.getEmptySubText());
             outputDirField.setText(config.getOutputDir());
             filenameField.setText(config.getFilenameTemplate());
 
@@ -521,12 +679,73 @@ public class TabularExportDialog extends JDialog {
             sheetAltCheck.setSelected(config.isMarkAlternative());
             sheetNotesCheck.setSelected(config.isMarkNotesComments());
 
+            XliffOptions xlf = config.getXliffOptions();
+            xliffLowercaseCheck.setSelected(xlf.isLowercaseLangs());
+            xliffPreserveSpaceCheck.setSelected(xlf.isPreserveSpace());
+            xliffCommentNoteField.setText(xlf.getCommentNoteFrom());
+            xliffNoteNoteField.setText(xlf.getNoteNoteFrom());
+            xliffFilenameMarkerCheck.setSelected(xlf.isFilenameMarkerUnit());
+            xliffRainbowCheck.setSelected(xlf.isRainbowEnabled());
+            xliffRainbowApprovedCheck.setSelected(xlf.isRainbowApprovedOnly());
+
             columnTableModel.setSpecs(config.getColumnSpecs());
             updateDynamicControls();
             dirty = false;
         } finally {
             updatingUi = false;
         }
+    }
+
+    private void syncNonProfileFieldsFromUi() {
+        config.setRange(rangeField.getText().trim());
+        config.setOnlyFiltered(onlyFilteredCheck.isSelected());
+        config.setSkipTagOnly(skipTagOnlyCheck.isSelected());
+        config.setTagMode((TagMode) tagModeCombo.getSelectedItem());
+        config.setTagPlaceholder(placeholderField.getText());
+        config.setUntranslatedSubEnabled(untranslatedSubCheck.isSelected());
+        config.setUntranslatedSubText(untranslatedSubField.getText());
+        config.setEmptySubEnabled(emptySubCheck.isSelected());
+        config.setEmptySubText(emptySubField.getText());
+        config.setOutputDir(outputDirField.getText().trim());
+        config.setFilenameTemplate(filenameField.getText().trim());
+
+        CsvOptions csv = config.getCsvOptions();
+        String sep = csvSepField.getText();
+        csv.setSeparator("\\t".equals(sep) ? "\t" : sep);
+        if (!csvQuoteField.getText().isEmpty()) csv.setQuoteChar(csvQuoteField.getText().charAt(0));
+        csv.setQuotePolicy((CsvOptions.QuotePolicy) csvQuotePolicyCombo.getSelectedItem());
+        csv.setQuoteEscapeMode((CsvOptions.QuoteEscapeMode) csvEscapeCombo.getSelectedItem());
+        csv.setLineBreakMode((CsvOptions.LineBreakMode) csvLineBreakCombo.getSelectedItem());
+
+        TextOptions txt = config.getTextOptions();
+        txt.setSeparatorMode((TextOptions.SeparatorMode) txtSepModeCombo.getSelectedItem());
+        txt.setCustomSeparator(txtCustomSepField.getText());
+        txt.setIncludeHeaders(txtIncludeHeadersCheck.isSelected());
+        txt.setCombineParagraphs(txtCombineParaCheck.isSelected());
+
+        config.setMasterSheetEnabled(sheetMasterCheck.isSelected());
+        config.setMarkParagraphStart(sheetParaCheck.isSelected());
+        config.setMarkNonUnique(sheetDupCheck.isSelected());
+        config.setMarkAlternative(sheetAltCheck.isSelected());
+        config.setMarkNotesComments(sheetNotesCheck.isSelected());
+
+        XliffOptions xlf = config.getXliffOptions();
+        xlf.setLowercaseLangs(xliffLowercaseCheck.isSelected());
+        xlf.setPreserveSpace(xliffPreserveSpaceCheck.isSelected());
+        xlf.setCommentNoteFrom(xliffCommentNoteField.getText().trim());
+        xlf.setNoteNoteFrom(xliffNoteNoteField.getText().trim());
+        xlf.setFilenameMarkerUnit(xliffFilenameMarkerCheck.isSelected());
+        xlf.setRainbowEnabled(xliffRainbowCheck.isSelected());
+        xlf.setRainbowApprovedOnly(xliffRainbowApprovedCheck.isSelected());
+
+        config.setColumnSpecs(columnTableModel.getSpecs());
+    }
+
+    private void syncAllFromUi() {
+        config.setFormat((String) formatCombo.getSelectedItem());
+        config.setLayout((ExportLayout) layoutCombo.getSelectedItem());
+        config.setScope((ExportScope) scopeCombo.getSelectedItem());
+        syncNonProfileFieldsFromUi();
     }
 
     private void rebuildLayoutCombo(String formatId, ExportLayout desired) {
@@ -543,13 +762,35 @@ public class TabularExportDialog extends JDialog {
         boolean isCsv = "csv".equalsIgnoreCase(fmt) || "tsv".equalsIgnoreCase(fmt);
         boolean isTxt = "txt".equalsIgnoreCase(fmt);
         boolean isSheet = "xlsx".equalsIgnoreCase(fmt) || "ods".equalsIgnoreCase(fmt);
+        boolean isXliff = "xliff".equalsIgnoreCase(fmt);
+        boolean showAdv = advancedToggleBtn.isSelected();
+
+        UiUtils.apply(advancedToggleBtn,
+            Messages.get(showAdv ? "dialog.button.hideAdvanced" : "dialog.button.showAdvanced"));
+
+        rangeRowPanel.setVisible(scopeCombo.getSelectedItem() == ExportScope.RANGE);
+        advancedPanel.setVisible(showAdv);
+        colPanel.setVisible(showAdv && !isXliff);
 
         csvOptionsPanel.setVisible(isCsv);
         txtOptionsPanel.setVisible(isTxt);
         sheetOptionsPanel.setVisible(isSheet);
+        xliffOptionsPanel.setVisible(isXliff);
 
-        rangeRowPanel.setVisible(scopeCombo.getSelectedItem() == ExportScope.RANGE);
-        placeholderRowPanel.setVisible(tagModeCombo.getSelectedItem() == TagMode.PLACEHOLDER);
+        tagModeRowPanel.setVisible(!isXliff);
+        placeholderRowPanel.setVisible(!isXliff && tagModeCombo.getSelectedItem() == TagMode.PLACEHOLDER);
+
+        boolean uSub = untranslatedSubCheck.isSelected();
+        UiUtils.apply(untranslatedSubCheck,
+            Messages.get(uSub ? "dialog.label.untranslatedSub.active" : "dialog.label.untranslatedSub"));
+        untranslatedSubField.setVisible(uSub);
+        insertSourceBtn.setVisible(uSub);
+
+        boolean eSub = emptySubCheck.isSelected();
+        UiUtils.apply(emptySubCheck,
+            Messages.get(eSub ? "dialog.label.emptySub.active" : "dialog.label.emptySub"));
+        emptySubField.setVisible(eSub);
+
         txtCustomSepRow.setVisible(txtSepModeCombo.getSelectedItem() == TextOptions.SeparatorMode.CUSTOM);
 
         boolean hasFilter = Core.getEditor() != null && Core.getEditor().getFilter() != null;
@@ -557,9 +798,12 @@ public class TabularExportDialog extends JDialog {
         if (!hasFilter) onlyFilteredCheck.setSelected(false);
 
         sheetMasterCheck.setVisible(layoutCombo.getSelectedItem() == ExportLayout.MULTI_SHEET);
+        xliffFilenameMarkerCheck.setVisible(layoutCombo.getSelectedItem() == ExportLayout.FLAT);
+        xliffRainbowApprovedCheck.setVisible(xliffRainbowCheck.isSelected());
 
         topContainer.revalidate();
         topContainer.repaint();
+        pack();
     }
 
     private void browseOutputDir() {
@@ -578,111 +822,65 @@ public class TabularExportDialog extends JDialog {
         ExportScope curScope = (ExportScope) scopeCombo.getSelectedItem();
         if (varsDialog == null || !varsDialog.isDisplayable()) {
             varsDialog = new VariablesReferenceDialog(this, Core.getProject().getProjectProperties(), curScope, rangeField.getText());
+            varsDialog.setVisible(true);
         } else {
             varsDialog.refresh(curScope, rangeField.getText());
+            varsDialog.toFront();
         }
-        varsDialog.setVisible(true);
-        varsDialog.toFront();
     }
 
     private void moveSelected(int delta) {
-        stopEditing();
-        int idx = columnTable.getSelectedRow();
-        int target = idx + delta;
-        if (idx < 0 || target < 0 || target >= columnTableModel.getRowCount()) return;
-        columnTableModel.moveRow(idx, target);
-        columnTable.setRowSelectionInterval(target, target);
+        int row = columnTable.getSelectedRow();
+        if (row < 0) return;
+        int next = row + delta;
+        if (next < 0 || next >= columnTableModel.getRowCount()) return;
+        columnTableModel.swap(row, next);
+        columnTable.setRowSelectionInterval(next, next);
         markDirty();
-    }
-
-    private void stopEditing() {
-        if (columnTable.isEditing()) columnTable.getCellEditor().stopCellEditing();
-    }
-
-    private void syncNonProfileFieldsFromUi() {
-        stopEditing();
-        config.setRange(rangeField.getText().trim());
-        config.setOnlyFiltered(onlyFilteredCheck.isSelected());
-        config.setTagMode((TagMode) tagModeCombo.getSelectedItem());
-        config.setTagPlaceholder(placeholderField.getText());
-        config.setOutputDir(outputDirField.getText().trim());
-        config.setFilenameTemplate(filenameField.getText().trim());
-        config.setColumnSpecs(columnTableModel.getSpecs());
-
-        CsvOptions csv = config.getCsvOptions();
-        String sep = csvSepField.getText();
-        csv.setSeparator("\\t".equals(sep) ? "\t" : sep);
-        String q = csvQuoteField.getText();
-        if (!q.isEmpty()) csv.setQuoteChar(q.charAt(0));
-        csv.setQuotePolicy((CsvOptions.QuotePolicy) csvQuotePolicyCombo.getSelectedItem());
-        csv.setQuoteEscapeMode((CsvOptions.QuoteEscapeMode) csvEscapeCombo.getSelectedItem());
-        csv.setLineBreakMode((CsvOptions.LineBreakMode) csvLineBreakCombo.getSelectedItem());
-
-        TextOptions txt = config.getTextOptions();
-        txt.setSeparatorMode((TextOptions.SeparatorMode) txtSepModeCombo.getSelectedItem());
-        txt.setCustomSeparator(txtCustomSepField.getText());
-        txt.setIncludeHeaders(txtIncludeHeadersCheck.isSelected());
-        txt.setCombineParagraphs(txtCombineParaCheck.isSelected());
-
-        config.setMasterSheetEnabled(sheetMasterCheck.isSelected());
-        config.setMarkParagraphStart(sheetParaCheck.isSelected());
-        config.setMarkNonUnique(sheetDupCheck.isSelected());
-        config.setMarkAlternative(sheetAltCheck.isSelected());
-        config.setMarkNotesComments(sheetNotesCheck.isSelected());
-    }
-
-    private void syncAllFromUi() {
-        config.setFormat((String) formatCombo.getSelectedItem());
-        config.setLayout((ExportLayout) layoutCombo.getSelectedItem());
-        config.setScope((ExportScope) scopeCombo.getSelectedItem());
-        syncNonProfileFieldsFromUi();
-    }
-
-    private void saveDefaults(Path target, String msgKey) {
-        syncAllFromUi();
-        try {
-            config.saveProfileTo(target);
-            dirty = false;
-            JOptionPane.showMessageDialog(this, Messages.format(msgKey, config.getProfileKey(), target),
-                Messages.plain("dialog.title"), JOptionPane.INFORMATION_MESSAGE);
-        } catch (Exception ex) {
-            showError(Messages.format("msg.configSaveError", ex.getMessage()));
-        }
     }
 
     private void runExport() {
         syncAllFromUi();
         try {
-            String currentFile = Core.getEditor() != null ? Core.getEditor().getCurrentFile() : null;
-            ExportService.ExportResult result = service.runExport(
-                Core.getProject(), config, currentFile,
-                Core.getEditor() != null ? Core.getEditor().getFilter() : null,
-                false
-            );
-            String title = result.fallbacks.isEmpty() ? Messages.plain("dialog.title") : Messages.plain("msg.fallbackTitle");
-            int msgType = result.fallbacks.isEmpty() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE;
-            StringBuilder body = new StringBuilder();
-            if (!result.fallbacks.isEmpty()) {
-                String details = result.fallbacks.stream().map(FallbackNotice::getMessage).collect(Collectors.joining("\n- ", "- ", ""));
-                body.append(Messages.plain("msg.fallbackHeader")).append("\n").append(details).append("\n\n");
-            }
-            body.append(Messages.format("msg.exportSuccess", result.exportedSegments, result.outputPath));
+            String curFile = Core.getEditor() != null ? Core.getEditor().getCurrentFile() : null;
+            var filter = Core.getEditor() != null ? Core.getEditor().getFilter() : null;
+            ExportService.ExportResult result = service.runExport(Core.getProject(), config, curFile, filter, false);
 
-            int choice = ChoiceDialog.show(this, title, body.toString(), msgType,
-                new String[]{
-                    Messages.get("exportDone.openFile"),
-                    Messages.get("exportDone.openFolder"),
-                    Messages.get("exportDone.close")
-                }, 2);
-            if (choice == 0) {
-                openTarget(result.outputPath.toFile());
-            } else if (choice == 1) {
+            StringBuilder msg = new StringBuilder("<html><body style='margin:0;'>");
+            msg.append(Messages.format("msg.exportSuccessHtml",
+                result.exportedSegments, escapeHtml(result.outputPath.toString())));
+            msg.append("<br><br>");
+            msg.append(Messages.format("msg.exportStatsHtml",
+                result.translatedCount, result.untranslatedCount,
+                result.emptyCount, result.skippedTagOnlyCount));
+            if (!result.fallbacks.isEmpty()) {
+                msg.append("<br><br><b>").append(escapeHtml(Messages.plain("msg.fallbackHeader"))).append("</b>");
+                for (FallbackNotice n : result.fallbacks) {
+                    msg.append("<br>• ").append(escapeHtml(n.getMessage()));
+                }
+            }
+            msg.append("</body></html>");
+
+            boolean canOpenFile = Files.isRegularFile(result.outputPath);
+            String[] buttons = canOpenFile
+                ? new String[]{Messages.get("exportDone.openFile"), Messages.get("exportDone.openFolder"), Messages.get("exportDone.close")}
+                : new String[]{Messages.get("exportDone.openFolder"), Messages.get("exportDone.close")};
+            int defIdx = buttons.length - 1;
+            int choice = ChoiceDialog.show(
+                this,
+                result.fallbacks.isEmpty() ? Messages.plain("dialog.title") : Messages.plain("msg.fallbackTitle"),
+                msg.toString(),
+                JOptionPane.INFORMATION_MESSAGE,
+                buttons,
+                defIdx
+            );
+            if (canOpenFile && choice == 0) {
+                openDesktop(result.outputPath.toFile());
+            } else if ((canOpenFile && choice == 1) || (!canOpenFile && choice == 0)) {
                 File folder = Files.isDirectory(result.outputPath) ? result.outputPath.toFile() : result.outputPath.getParent().toFile();
-                openTarget(folder);
+                openDesktop(folder);
             }
-            if (!keepOpenCheck.isSelected()) {
-                dispose();
-            }
+            if (!keepOpenCheck.isSelected()) dispose();
         } catch (ExportValidationException ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), Messages.plain("msg.invalidInputTitle"), JOptionPane.WARNING_MESSAGE);
         } catch (Exception ex) {
@@ -690,41 +888,34 @@ public class TabularExportDialog extends JDialog {
         }
     }
 
-    private void openTarget(File target) {
+    private static String escapeHtml(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private void openDesktop(File target) {
         try {
-            UiUtils.openInDesktop(target);
+            if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(target);
         } catch (Exception ex) {
-            showError(Messages.format("exportDone.openError", target, ex.getMessage()));
+            showError(Messages.format("exportDone.openError", target.getAbsolutePath(), ex.getMessage()));
         }
     }
 
-    @Override
-    public void dispose() {
-        if (varsDialog != null && varsDialog.isDisplayable()) varsDialog.dispose();
-        super.dispose();
-    }
-
-    private static class ColumnTableModel extends AbstractTableModel {
-        private final List<ColumnSpec> specs = new ArrayList<>();
+    private static final class ColumnTableModel extends AbstractTableModel {
+        private List<ColumnSpec> specs;
         private final Runnable onChange;
 
-        ColumnTableModel(List<ColumnSpec> initial, Runnable onChange) {
+        ColumnTableModel(List<ColumnSpec> specs, Runnable onChange) {
+            this.specs = new ArrayList<>(specs);
             this.onChange = onChange;
-            setSpecs(initial);
         }
 
-        void setSpecs(List<ColumnSpec> list) {
-            specs.clear();
-            for (ColumnSpec s : list) specs.add(new ColumnSpec(s.getField(), s.getHeaderTemplate(), s.isEnabled()));
+        void setSpecs(List<ColumnSpec> specs) {
+            this.specs = new ArrayList<>(specs);
             fireTableDataChanged();
         }
 
-        List<ColumnSpec> getSpecs() { return specs; }
-
-        void moveRow(int from, int to) {
-            ColumnSpec moved = specs.remove(from);
-            specs.add(to, moved);
-            fireTableDataChanged();
+        List<ColumnSpec> getSpecs() {
+            return new ArrayList<>(specs);
         }
 
         void setAllEnabled(boolean enabled) {
@@ -732,34 +923,55 @@ public class TabularExportDialog extends JDialog {
             fireTableDataChanged();
         }
 
+        void swap(int i, int j) {
+            Collections.swap(specs, i, j);
+            fireTableRowsUpdated(Math.min(i, j), Math.max(i, j));
+        }
+
         @Override public int getRowCount() { return specs.size(); }
         @Override public int getColumnCount() { return 3; }
 
         @Override
         public String getColumnName(int col) {
-            if (col == 0) return Messages.plain("dialog.table.col.field");
-            if (col == 1) return Messages.plain("dialog.table.col.header");
-            return Messages.plain("dialog.table.col.enabled");
+            switch (col) {
+                case 0: return Messages.plain("dialog.table.col.field");
+                case 1: return Messages.plain("dialog.table.col.header");
+                case 2: return Messages.plain("dialog.table.col.enabled");
+                default: return "";
+            }
         }
 
-        @Override public Class<?> getColumnClass(int col) { return col == 2 ? Boolean.class : String.class; }
-        @Override public boolean isCellEditable(int row, int col) { return col == 1 || col == 2; }
+        @Override
+        public Class<?> getColumnClass(int col) {
+            return col == 2 ? Boolean.class : String.class;
+        }
+
+        @Override
+        public boolean isCellEditable(int row, int col) {
+            return col == 1 || col == 2;
+        }
 
         @Override
         public Object getValueAt(int row, int col) {
             ColumnSpec s = specs.get(row);
-            if (col == 0) return s.getField().getDisplayName() + " (" + s.getField().getKey() + ")";
-            if (col == 1) return s.getHeaderTemplate();
-            return s.isEnabled();
+            switch (col) {
+                case 0: return s.getField().getDefaultHeaderTemplate() + " (" + s.getField().getKey() + ")";
+                case 1: return s.getHeaderTemplate();
+                case 2: return s.isEnabled();
+                default: return "";
+            }
         }
 
         @Override
         public void setValueAt(Object val, int row, int col) {
             ColumnSpec s = specs.get(row);
-            if (col == 1) s.setHeaderTemplate(val != null ? val.toString() : "");
-            else if (col == 2) s.setEnabled(Boolean.TRUE.equals(val));
-            fireTableCellUpdated(row, col);
-            onChange.run();
+            if (col == 1 && val != null) {
+                s.setHeaderTemplate(val.toString());
+                onChange.run();
+            } else if (col == 2 && val instanceof Boolean) {
+                s.setEnabled((Boolean) val);
+                onChange.run();
+            }
         }
     }
 }

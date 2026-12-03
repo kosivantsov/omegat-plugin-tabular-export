@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 public class ExportConfig {
     public static final String CONFIG_FILENAME = "tabular-export.properties";
     public static final String UI_KEEP_OPEN = "ui.keepWindowOpen";
+    public static final String UI_SHOW_ADVANCED = "ui.showAdvancedOptions";
 
     private static final Set<ExportField> DEFAULT_ENABLED = EnumSet.of(
         ExportField.SEG_NUM,
@@ -39,9 +40,13 @@ public class ExportConfig {
     private ExportScope scope = ExportScope.WHOLE_PROJECT;
     private String range = "";
     private boolean onlyFiltered = false;
+    private boolean skipTagOnly = false;
     private TagMode tagMode = TagMode.VERBATIM;
     private String tagPlaceholder = "[tag]";
-    private String emptyTranslationMarker = "<EMPTY>";
+    private boolean untranslatedSubEnabled = false;
+    private String untranslatedSubText = "";
+    private boolean emptySubEnabled = true;
+    private String emptySubText = "<EMPTY>";
     private String dateFormat = "yyyy-MM-dd HH:mm";
     private List<ColumnSpec> columnSpecs = createDefaultColumnSpecs(DEFAULT_ENABLED);
     private boolean masterSheetEnabled = true;
@@ -51,6 +56,7 @@ public class ExportConfig {
     private boolean markNotesComments = true;
     private final CsvOptions csvOptions = new CsvOptions();
     private final TextOptions textOptions = new TextOptions();
+    private final XliffOptions xliffOptions = new XliffOptions();
 
     private static List<ColumnSpec> createDefaultColumnSpecs(Set<ExportField> enabled) {
         List<ColumnSpec> list = new ArrayList<>();
@@ -76,10 +82,6 @@ public class ExportConfig {
         return "profile." + format.toLowerCase() + "." + layout.name() + "." + scope.name() + ".";
     }
 
-    /**
-     * Loads the startup profile. The stored default format/layout/scope triple is first validated against the
-     * available exporters, so the profile that matches what the dialog will show is always the one loaded.
-     */
     public static ExportConfig loadEffective(Path projectRoot, Map<String, TabularExporter> exporters) {
         Properties global = readProperties(getGlobalConfigPath());
         Properties project = projectRoot != null ? readProperties(getProjectConfigPath(projectRoot)) : new Properties();
@@ -117,6 +119,9 @@ public class ExportConfig {
             cfg.getTextOptions().setIncludeHeaders(false);
             cfg.getTextOptions().setCombineParagraphs(true);
             cfg.getTextOptions().setSeparatorMode(TextOptions.SeparatorMode.EMPTY_LINE);
+        } else if ("xliff".equalsIgnoreCase(format)) {
+            cfg.setSkipTagOnly(true);
+            cfg.setEmptySubEnabled(false);
         }
 
         Properties global = readProperties(getGlobalConfigPath());
@@ -141,6 +146,14 @@ public class ExportConfig {
         saveStartupDefault(getGlobalConfigPath(), UI_KEEP_OPEN, Boolean.toString(value));
     }
 
+    public static boolean loadShowAdvancedOptions() {
+        return Boolean.parseBoolean(readProperties(getGlobalConfigPath()).getProperty(UI_SHOW_ADVANCED, "false").trim());
+    }
+
+    public static void saveShowAdvancedOptions(boolean value) throws IOException {
+        saveStartupDefault(getGlobalConfigPath(), UI_SHOW_ADVANCED, Boolean.toString(value));
+    }
+
     public static void removeProfile(Path path, String format, ExportLayout layout, ExportScope scope) throws IOException {
         if (path == null || !Files.isRegularFile(path)) return;
         Properties p = readProperties(path);
@@ -153,7 +166,6 @@ public class ExportConfig {
         writeProperties(path, p);
     }
 
-    /** Removes all stored profiles and startup defaults. UI preferences (ui.*) are kept. */
     public static void removeAllDefaults(Path path) throws IOException {
         if (path == null || !Files.isRegularFile(path)) return;
         Properties p = readProperties(path);
@@ -206,9 +218,17 @@ public class ExportConfig {
         if (p.containsKey(prefix + "output.filename.template")) filenameTemplate = p.getProperty(prefix + "output.filename.template").trim();
         if (p.containsKey(prefix + "scope.range")) range = p.getProperty(prefix + "scope.range").trim();
         if (p.containsKey(prefix + "filter.onlyFiltered")) onlyFiltered = Boolean.parseBoolean(p.getProperty(prefix + "filter.onlyFiltered").trim());
+        if (p.containsKey(prefix + "skip.tagOnly")) skipTagOnly = Boolean.parseBoolean(p.getProperty(prefix + "skip.tagOnly").trim());
         if (p.containsKey(prefix + "tags.mode")) tagMode = parseEnum(TagMode.class, p.getProperty(prefix + "tags.mode"), tagMode);
         if (p.containsKey(prefix + "tags.placeholder")) tagPlaceholder = p.getProperty(prefix + "tags.placeholder");
-        if (p.containsKey(prefix + "empty.translation.marker")) emptyTranslationMarker = p.getProperty(prefix + "empty.translation.marker");
+        if (p.containsKey(prefix + "untranslated.sub.enabled")) untranslatedSubEnabled = Boolean.parseBoolean(p.getProperty(prefix + "untranslated.sub.enabled").trim());
+        if (p.containsKey(prefix + "untranslated.sub.text")) untranslatedSubText = p.getProperty(prefix + "untranslated.sub.text");
+        if (p.containsKey(prefix + "empty.sub.enabled")) emptySubEnabled = Boolean.parseBoolean(p.getProperty(prefix + "empty.sub.enabled").trim());
+        if (p.containsKey(prefix + "empty.sub.text")) {
+            emptySubText = p.getProperty(prefix + "empty.sub.text");
+        } else if (p.containsKey(prefix + "empty.translation.marker")) {
+            emptySubText = p.getProperty(prefix + "empty.translation.marker");
+        }
         if (p.containsKey(prefix + "date.format")) dateFormat = p.getProperty(prefix + "date.format").trim();
 
         if (p.containsKey(prefix + "columns") || p.containsKey(prefix + "columns.order")) {
@@ -261,6 +281,14 @@ public class ExportConfig {
         if (p.containsKey(prefix + "txt.customSeparator")) textOptions.setCustomSeparator(p.getProperty(prefix + "txt.customSeparator"));
         if (p.containsKey(prefix + "txt.includeHeaders")) textOptions.setIncludeHeaders(Boolean.parseBoolean(p.getProperty(prefix + "txt.includeHeaders").trim()));
         if (p.containsKey(prefix + "txt.combineParagraphs")) textOptions.setCombineParagraphs(Boolean.parseBoolean(p.getProperty(prefix + "txt.combineParagraphs").trim()));
+
+        if (p.containsKey(prefix + "xliff.lowercaseLangs")) xliffOptions.setLowercaseLangs(Boolean.parseBoolean(p.getProperty(prefix + "xliff.lowercaseLangs").trim()));
+        if (p.containsKey(prefix + "xliff.preserveSpace")) xliffOptions.setPreserveSpace(Boolean.parseBoolean(p.getProperty(prefix + "xliff.preserveSpace").trim()));
+        if (p.containsKey(prefix + "xliff.commentNoteFrom")) xliffOptions.setCommentNoteFrom(p.getProperty(prefix + "xliff.commentNoteFrom").trim());
+        if (p.containsKey(prefix + "xliff.noteNoteFrom")) xliffOptions.setNoteNoteFrom(p.getProperty(prefix + "xliff.noteNoteFrom").trim());
+        if (p.containsKey(prefix + "xliff.filenameMarkerUnit")) xliffOptions.setFilenameMarkerUnit(Boolean.parseBoolean(p.getProperty(prefix + "xliff.filenameMarkerUnit").trim()));
+        if (p.containsKey(prefix + "xliff.rainbowEnabled")) xliffOptions.setRainbowEnabled(Boolean.parseBoolean(p.getProperty(prefix + "xliff.rainbowEnabled").trim()));
+        if (p.containsKey(prefix + "xliff.rainbowApprovedOnly")) xliffOptions.setRainbowApprovedOnly(Boolean.parseBoolean(p.getProperty(prefix + "xliff.rainbowApprovedOnly").trim()));
     }
 
     public void saveProfileTo(Path path) throws IOException {
@@ -270,9 +298,13 @@ public class ExportConfig {
         p.setProperty(pref + "output.filename.template", filenameTemplate);
         p.setProperty(pref + "scope.range", range);
         p.setProperty(pref + "filter.onlyFiltered", Boolean.toString(onlyFiltered));
+        p.setProperty(pref + "skip.tagOnly", Boolean.toString(skipTagOnly));
         p.setProperty(pref + "tags.mode", tagMode.name());
         p.setProperty(pref + "tags.placeholder", tagPlaceholder);
-        p.setProperty(pref + "empty.translation.marker", emptyTranslationMarker);
+        p.setProperty(pref + "untranslated.sub.enabled", Boolean.toString(untranslatedSubEnabled));
+        p.setProperty(pref + "untranslated.sub.text", untranslatedSubText);
+        p.setProperty(pref + "empty.sub.enabled", Boolean.toString(emptySubEnabled));
+        p.setProperty(pref + "empty.sub.text", emptySubText);
         p.setProperty(pref + "date.format", dateFormat);
         p.setProperty(pref + "columns", columnSpecs.stream().filter(ColumnSpec::isEnabled).map(c -> c.getField().getKey()).collect(Collectors.joining(",")));
         p.setProperty(pref + "columns.order", columnSpecs.stream().map(c -> c.getField().getKey()).collect(Collectors.joining(",")));
@@ -293,6 +325,13 @@ public class ExportConfig {
         p.setProperty(pref + "txt.customSeparator", textOptions.getCustomSeparator());
         p.setProperty(pref + "txt.includeHeaders", Boolean.toString(textOptions.isIncludeHeaders()));
         p.setProperty(pref + "txt.combineParagraphs", Boolean.toString(textOptions.isCombineParagraphs()));
+        p.setProperty(pref + "xliff.lowercaseLangs", Boolean.toString(xliffOptions.isLowercaseLangs()));
+        p.setProperty(pref + "xliff.preserveSpace", Boolean.toString(xliffOptions.isPreserveSpace()));
+        p.setProperty(pref + "xliff.commentNoteFrom", xliffOptions.getCommentNoteFrom());
+        p.setProperty(pref + "xliff.noteNoteFrom", xliffOptions.getNoteNoteFrom());
+        p.setProperty(pref + "xliff.filenameMarkerUnit", Boolean.toString(xliffOptions.isFilenameMarkerUnit()));
+        p.setProperty(pref + "xliff.rainbowEnabled", Boolean.toString(xliffOptions.isRainbowEnabled()));
+        p.setProperty(pref + "xliff.rainbowApprovedOnly", Boolean.toString(xliffOptions.isRainbowApprovedOnly()));
         writeProperties(path, p);
     }
 
@@ -317,12 +356,20 @@ public class ExportConfig {
     public void setRange(String range) { this.range = range; }
     public boolean isOnlyFiltered() { return onlyFiltered; }
     public void setOnlyFiltered(boolean onlyFiltered) { this.onlyFiltered = onlyFiltered; }
+    public boolean isSkipTagOnly() { return skipTagOnly; }
+    public void setSkipTagOnly(boolean skipTagOnly) { this.skipTagOnly = skipTagOnly; }
     public TagMode getTagMode() { return tagMode; }
     public void setTagMode(TagMode tagMode) { this.tagMode = tagMode; }
     public String getTagPlaceholder() { return tagPlaceholder; }
     public void setTagPlaceholder(String tagPlaceholder) { this.tagPlaceholder = tagPlaceholder; }
-    public String getEmptyTranslationMarker() { return emptyTranslationMarker; }
-    public void setEmptyTranslationMarker(String emptyTranslationMarker) { this.emptyTranslationMarker = emptyTranslationMarker; }
+    public boolean isUntranslatedSubEnabled() { return untranslatedSubEnabled; }
+    public void setUntranslatedSubEnabled(boolean untranslatedSubEnabled) { this.untranslatedSubEnabled = untranslatedSubEnabled; }
+    public String getUntranslatedSubText() { return untranslatedSubText; }
+    public void setUntranslatedSubText(String untranslatedSubText) { this.untranslatedSubText = untranslatedSubText != null ? untranslatedSubText : ""; }
+    public boolean isEmptySubEnabled() { return emptySubEnabled; }
+    public void setEmptySubEnabled(boolean emptySubEnabled) { this.emptySubEnabled = emptySubEnabled; }
+    public String getEmptySubText() { return emptySubText; }
+    public void setEmptySubText(String emptySubText) { this.emptySubText = emptySubText != null ? emptySubText : ""; }
     public String getDateFormat() { return dateFormat; }
     public void setDateFormat(String dateFormat) { this.dateFormat = dateFormat; }
     public List<ColumnSpec> getColumnSpecs() { return columnSpecs; }
@@ -339,4 +386,5 @@ public class ExportConfig {
     public void setMarkNotesComments(boolean markNotesComments) { this.markNotesComments = markNotesComments; }
     public CsvOptions getCsvOptions() { return csvOptions; }
     public TextOptions getTextOptions() { return textOptions; }
+    public XliffOptions getXliffOptions() { return xliffOptions; }
 }
