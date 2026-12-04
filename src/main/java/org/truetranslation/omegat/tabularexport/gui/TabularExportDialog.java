@@ -86,6 +86,12 @@ public class TabularExportDialog extends JDialog {
     private JCheckBox xliffFilenameMarkerCheck;
     private JCheckBox xliffRainbowCheck;
     private JCheckBox xliffRainbowApprovedCheck;
+    private JComboBox<String> xliffStateCombo;
+    private JPanel xliffStateCustomRow;
+    private JTextField xliffStateCustomField;
+    private JComboBox<String> xliffStateQualCombo;
+    private JPanel xliffStateQualCustomRow;
+    private JTextField xliffStateQualCustomField;
 
     private ColumnTableModel columnTableModel;
     private JTable columnTable;
@@ -442,12 +448,68 @@ public class TabularExportDialog extends JDialog {
         p.add(labeledRow("xliff.label.commentNoteFrom", xliffCommentNoteField, xliffCommentNoteField));
         p.add(labeledRow("xliff.label.noteNoteFrom", xliffNoteNoteField, xliffNoteNoteField));
 
+        xliffStateCombo = buildXliffAttrCombo(XliffOptions.STANDARD_STATES);
+        xliffStateCustomField = new JTextField();
+        xliffStateCustomRow = labeledRow(null, null, withXPrefix(xliffStateCustomField));
+
+        xliffStateQualCombo = buildXliffAttrCombo(XliffOptions.STANDARD_STATE_QUALIFIERS);
+        xliffStateQualCustomField = new JTextField();
+        xliffStateQualCustomRow = labeledRow(null, null, withXPrefix(xliffStateQualCustomField));
+
+        p.add(labeledRow("xliff.label.translatedState", xliffStateCombo, xliffStateCombo));
+        p.add(xliffStateCustomRow);
+        p.add(labeledRow("xliff.label.translatedStateQualifier", xliffStateQualCombo, xliffStateQualCombo));
+        p.add(xliffStateQualCustomRow);
+
         JPanel rnbChecks = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
         rnbChecks.add(xliffRainbowCheck);
         rnbChecks.add(xliffRainbowApprovedCheck);
         rnbChecks.setMaximumSize(new Dimension(Integer.MAX_VALUE, ROW_HEIGHT + 4));
         p.add(rnbChecks);
         return p;
+    }
+
+
+    private static JComboBox<String> buildXliffAttrCombo(List<String> standardValues) {
+        DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
+        model.addElement(Messages.plain("xliff.state.none"));
+        for (String v : standardValues) {
+            model.addElement(v);
+        }
+        model.addElement(Messages.plain("xliff.state.custom"));
+        return new JComboBox<>(model);
+    }
+
+    private static JPanel withXPrefix(JTextField field) {
+        JPanel p = new JPanel(new BorderLayout(4, 0));
+        JLabel prefix = new JLabel("x-");
+        prefix.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 2));
+        field.setPreferredSize(new Dimension(field.getPreferredSize().width, ROW_HEIGHT));
+        p.add(prefix, BorderLayout.WEST);
+        p.add(field, BorderLayout.CENTER);
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, ROW_HEIGHT));
+        return p;
+    }
+
+    private static void applyXliffAttrToUi(String value, List<String> standardValues,
+                                           JComboBox<String> combo, JTextField customField) {
+        if (value == null || value.isEmpty()) {
+            combo.setSelectedIndex(0);
+            customField.setText("");
+        } else if (standardValues.contains(value)) {
+            combo.setSelectedItem(value);
+            customField.setText("");
+        } else {
+            combo.setSelectedIndex(combo.getItemCount() - 1);
+            customField.setText(value.startsWith("x-") ? value.substring(2) : value);
+        }
+    }
+
+    private static String readXliffAttrFromUi(JComboBox<String> combo, JTextField customField) {
+        int idx = combo.getSelectedIndex();
+        if (idx <= 0) return "";
+        if (idx == combo.getItemCount() - 1) return customField.getText().trim();
+        return (String) combo.getSelectedItem();
     }
 
     private static void applyButtonText(AbstractButton btn, String raw) {
@@ -480,6 +542,8 @@ public class TabularExportDialog extends JDialog {
         txtCustomSepField.getDocument().addDocumentListener(dl);
         xliffCommentNoteField.getDocument().addDocumentListener(dl);
         xliffNoteNoteField.getDocument().addDocumentListener(dl);
+        xliffStateCustomField.getDocument().addDocumentListener(dl);
+        xliffStateQualCustomField.getDocument().addDocumentListener(dl);
 
         onlyFilteredCheck.addActionListener(e -> markDirty());
         skipTagOnlyCheck.addActionListener(e -> markDirty());
@@ -502,6 +566,8 @@ public class TabularExportDialog extends JDialog {
         xliffFilenameMarkerCheck.addActionListener(e -> markDirty());
         xliffRainbowCheck.addActionListener(e -> { updateDynamicControls(); markDirty(); });
         xliffRainbowApprovedCheck.addActionListener(e -> markDirty());
+        xliffStateCombo.addActionListener(e -> { updateDynamicControls(); markDirty(); });
+        xliffStateQualCombo.addActionListener(e -> { updateDynamicControls(); markDirty(); });
     }
 
     private void markDirty() {
@@ -687,6 +753,8 @@ public class TabularExportDialog extends JDialog {
             xliffFilenameMarkerCheck.setSelected(xlf.isFilenameMarkerUnit());
             xliffRainbowCheck.setSelected(xlf.isRainbowEnabled());
             xliffRainbowApprovedCheck.setSelected(xlf.isRainbowApprovedOnly());
+            applyXliffAttrToUi(xlf.getTranslatedState(), XliffOptions.STANDARD_STATES, xliffStateCombo, xliffStateCustomField);
+            applyXliffAttrToUi(xlf.getTranslatedStateQualifier(), XliffOptions.STANDARD_STATE_QUALIFIERS, xliffStateQualCombo, xliffStateQualCustomField);
 
             columnTableModel.setSpecs(config.getColumnSpecs());
             updateDynamicControls();
@@ -737,6 +805,8 @@ public class TabularExportDialog extends JDialog {
         xlf.setFilenameMarkerUnit(xliffFilenameMarkerCheck.isSelected());
         xlf.setRainbowEnabled(xliffRainbowCheck.isSelected());
         xlf.setRainbowApprovedOnly(xliffRainbowApprovedCheck.isSelected());
+        xlf.setTranslatedState(readXliffAttrFromUi(xliffStateCombo, xliffStateCustomField));
+        xlf.setTranslatedStateQualifier(readXliffAttrFromUi(xliffStateQualCombo, xliffStateQualCustomField));
 
         config.setColumnSpecs(columnTableModel.getSpecs());
     }
@@ -800,6 +870,8 @@ public class TabularExportDialog extends JDialog {
         sheetMasterCheck.setVisible(layoutCombo.getSelectedItem() == ExportLayout.MULTI_SHEET);
         xliffFilenameMarkerCheck.setVisible(layoutCombo.getSelectedItem() == ExportLayout.FLAT);
         xliffRainbowApprovedCheck.setVisible(xliffRainbowCheck.isSelected());
+        xliffStateCustomRow.setVisible(xliffStateCombo.getSelectedIndex() == xliffStateCombo.getItemCount() - 1);
+        xliffStateQualCustomRow.setVisible(xliffStateQualCombo.getSelectedIndex() == xliffStateQualCombo.getItemCount() - 1);
 
         topContainer.revalidate();
         topContainer.repaint();

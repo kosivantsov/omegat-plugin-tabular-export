@@ -289,6 +289,8 @@ public class ExportConfig {
         if (p.containsKey(prefix + "xliff.filenameMarkerUnit")) xliffOptions.setFilenameMarkerUnit(Boolean.parseBoolean(p.getProperty(prefix + "xliff.filenameMarkerUnit").trim()));
         if (p.containsKey(prefix + "xliff.rainbowEnabled")) xliffOptions.setRainbowEnabled(Boolean.parseBoolean(p.getProperty(prefix + "xliff.rainbowEnabled").trim()));
         if (p.containsKey(prefix + "xliff.rainbowApprovedOnly")) xliffOptions.setRainbowApprovedOnly(Boolean.parseBoolean(p.getProperty(prefix + "xliff.rainbowApprovedOnly").trim()));
+        if (p.containsKey(prefix + "xliff.translatedState")) xliffOptions.setTranslatedState(p.getProperty(prefix + "xliff.translatedState"));
+        if (p.containsKey(prefix + "xliff.translatedStateQualifier")) xliffOptions.setTranslatedStateQualifier(p.getProperty(prefix + "xliff.translatedStateQualifier"));
     }
 
     public void saveProfileTo(Path path) throws IOException {
@@ -332,6 +334,8 @@ public class ExportConfig {
         p.setProperty(pref + "xliff.filenameMarkerUnit", Boolean.toString(xliffOptions.isFilenameMarkerUnit()));
         p.setProperty(pref + "xliff.rainbowEnabled", Boolean.toString(xliffOptions.isRainbowEnabled()));
         p.setProperty(pref + "xliff.rainbowApprovedOnly", Boolean.toString(xliffOptions.isRainbowApprovedOnly()));
+        p.setProperty(pref + "xliff.translatedState", xliffOptions.getTranslatedState());
+        p.setProperty(pref + "xliff.translatedStateQualifier", xliffOptions.getTranslatedStateQualifier());
         writeProperties(path, p);
     }
 

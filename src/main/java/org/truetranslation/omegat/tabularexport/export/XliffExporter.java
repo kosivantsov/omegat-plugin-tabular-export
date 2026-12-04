@@ -125,18 +125,25 @@ public class XliffExporter implements TabularExporter {
                     if (state == ExportRow.TranslationState.UNTRANSLATED) {
                         stats.untranslated++;
                         writeTarget = cfg.isUntranslatedSubEnabled();
-                        stateAttrs = "state=\"needs-translation\"";
-                    } else if (state == ExportRow.TranslationState.EMPTY) {
-                        stats.translated++;
-                        stats.empty++;
-                        writeTarget = true;
-                        approvedAttr = " approved=\"yes\"";
-                        stateAttrs = "state=\"final\" state-qualifier=\"exact-match\"";
+                        stateAttrs = "state=\"needs-translation\" state-qualifier=\"x-untranslated-omegat\"";
                     } else {
                         stats.translated++;
+                        if (state == ExportRow.TranslationState.EMPTY) {
+                            stats.empty++;
+                        }
                         writeTarget = true;
                         approvedAttr = " approved=\"yes\"";
-                        stateAttrs = "state=\"final\" state-qualifier=\"exact-match\"";
+                        StringBuilder sb = new StringBuilder();
+                        String tState = opts.getTranslatedState();
+                        if (!tState.isEmpty()) {
+                            sb.append("state=\"").append(escapeXml(tState)).append("\"");
+                        }
+                        String tQual = opts.getTranslatedStateQualifier();
+                        if (!tQual.isEmpty()) {
+                            if (sb.length() > 0) sb.append(" ");
+                            sb.append("state-qualifier=\"").append(escapeXml(tQual)).append("\"");
+                        }
+                        stateAttrs = sb.toString();
                     }
 
                     String resnameAttr = !segId.isEmpty() ? " resname=\"" + escapeXml(segId) + "\"" : "";
@@ -144,7 +151,8 @@ public class XliffExporter implements TabularExporter {
                     w.write("        <source xml:lang=\"" + escapeXml(srcLang) + "\">" + wrappedSrc + "</source>\n");
                     w.write("        <seg-source><mrk mid=\"0\" mtype=\"seg\">" + wrappedSrc + "</mrk></seg-source>\n");
                     if (writeTarget) {
-                        w.write("        <target " + stateAttrs + " xml:lang=\"" + escapeXml(tgtLang)
+                        String targetStatePart = stateAttrs.isEmpty() ? "" : " " + stateAttrs;
+                        w.write("        <target" + targetStatePart + " xml:lang=\"" + escapeXml(tgtLang)
                             + "\"><mrk mid=\"0\" mtype=\"seg\">" + wrappedTgt + "</mrk></target>\n");
                     }
                     if (!comment.isEmpty()) {
