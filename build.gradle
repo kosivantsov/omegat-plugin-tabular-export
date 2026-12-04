@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'org.truetranslation'
-version = '0.9.1'
+version = '0.9.0'
 
 java {
     toolchain {
@@ -63,6 +63,22 @@ shadowJar {
             'Main-Class': 'org.truetranslation.omegat.tabularexport.cli.TabularExportCli'
         )
     }
+}
+
+tasks.register('installDist', Sync) {
+    dependsOn shadowJar
+    from(shadowJar.archiveFile)
+    from('README.md')
+    into layout.buildDirectory.dir("install/${project.name}-${project.version}")
+}
+
+tasks.register('installDistZip', Zip) {
+    dependsOn installDist
+    from(layout.buildDirectory.dir("install/${project.name}-${project.version}")) {
+        into "${project.name}-${project.version}"
+    }
+    archiveFileName = "${project.name}-${project.version}.zip"
+    destinationDirectory = layout.buildDirectory.dir('distributions')
 }
 
 test {
