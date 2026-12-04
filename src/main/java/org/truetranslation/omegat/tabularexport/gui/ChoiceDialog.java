@@ -1,6 +1,7 @@
 package org.truetranslation.omegat.tabularexport.gui;
 
 import javax.swing.*;
+import javax.swing.text.html.HTMLEditorKit;
 import java.awt.*;
 
 /** A modal message dialog with mnemonic-enabled buttons. Esc closes it and returns -1. */
@@ -10,26 +11,43 @@ public final class ChoiceDialog extends JDialog {
     private ChoiceDialog(Window owner, String title, String message, int messageType, String[] rawLabels, int defaultIndex) {
         super(owner, title, ModalityType.APPLICATION_MODAL);
 
+        Color bg = UIManager.getColor("Panel.background");
+        String hex = bg != null
+            ? String.format("#%02x%02x%02x", bg.getRed(), bg.getGreen(), bg.getBlue())
+            : "transparent";
+
         String html = message.startsWith("<html>") ? message : toHtml(message);
-        JEditorPane area = new JEditorPane("text/html", html);
+        JEditorPane area = new JEditorPane();
+        area.setContentType("text/html");
+        if (bg != null && area.getEditorKit() instanceof HTMLEditorKit) {
+            ((HTMLEditorKit) area.getEditorKit()).getStyleSheet()
+                .addRule("body { background-color: " + hex + "; }");
+        }
+        area.setText(html);
         area.setEditable(false);
         area.setOpaque(false);
+        if (bg != null) area.setBackground(bg);
         area.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
         Font labelFont = UIManager.getFont("Label.font");
         if (labelFont != null) area.setFont(labelFont);
         area.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
 
-        int wrapWidth = 540;
-        area.setSize(new Dimension(wrapWidth, Short.MAX_VALUE));
+        int minWidth = 540;
+        int maxWidth = 900;
+        area.setSize(new Dimension(Integer.MAX_VALUE, Short.MAX_VALUE));
+        int contentWidth = Math.max(minWidth, Math.min(area.getPreferredSize().width, maxWidth));
+        area.setSize(new Dimension(contentWidth, Short.MAX_VALUE));
         Dimension pref = area.getPreferredSize();
 
         JScrollPane scroll = new JScrollPane(area);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
         scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getViewport().setOpaque(false);
+        if (bg != null) scroll.getViewport().setBackground(bg);
+        scroll.setBorder(null);
         scroll.setOpaque(false);
-        scroll.setPreferredSize(new Dimension(wrapWidth + 24, Math.min(pref.height + 16, 420)));
+        if (bg != null) scroll.setBackground(bg);
+        scroll.setPreferredSize(new Dimension(contentWidth + 24, Math.min(pref.height + 16, 420)));
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         JButton defaultButton = null;

@@ -13,9 +13,15 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 public class ExportConfig {
+    public enum AdvancedOptionsMode {
+        REMEMBER, ALWAYS_SHOW, ALWAYS_HIDE
+    }
+
     public static final String CONFIG_FILENAME = "tabular-export.properties";
     public static final String UI_KEEP_OPEN = "ui.keepWindowOpen";
     public static final String UI_SHOW_ADVANCED = "ui.showAdvancedOptions";
+    public static final String UI_MONITOR_PROFILE = "ui.monitorProfileChanges";
+    public static final String UI_ADVANCED_MODE = "ui.advancedOptionsMode";
 
     private static final Set<ExportField> DEFAULT_ENABLED = EnumSet.of(
         ExportField.SEG_NUM,
@@ -152,6 +158,31 @@ public class ExportConfig {
 
     public static void saveShowAdvancedOptions(boolean value) throws IOException {
         saveStartupDefault(getGlobalConfigPath(), UI_SHOW_ADVANCED, Boolean.toString(value));
+    }
+
+    public static boolean loadMonitorProfileChanges() {
+        return Boolean.parseBoolean(readProperties(getGlobalConfigPath()).getProperty(UI_MONITOR_PROFILE, "true").trim());
+    }
+
+    public static void saveMonitorProfileChanges(boolean value) throws IOException {
+        saveStartupDefault(getGlobalConfigPath(), UI_MONITOR_PROFILE, Boolean.toString(value));
+    }
+
+    public static AdvancedOptionsMode loadAdvancedOptionsMode() {
+        return parseEnum(AdvancedOptionsMode.class,
+            readProperties(getGlobalConfigPath()).getProperty(UI_ADVANCED_MODE),
+            AdvancedOptionsMode.REMEMBER);
+    }
+
+    public static void saveAdvancedOptionsMode(AdvancedOptionsMode mode) throws IOException {
+        saveStartupDefault(getGlobalConfigPath(), UI_ADVANCED_MODE, mode.name());
+    }
+
+    public static boolean resolveInitialShowAdvanced() {
+        AdvancedOptionsMode mode = loadAdvancedOptionsMode();
+        if (mode == AdvancedOptionsMode.ALWAYS_SHOW) return true;
+        if (mode == AdvancedOptionsMode.ALWAYS_HIDE) return false;
+        return loadShowAdvancedOptions();
     }
 
     public static void removeProfile(Path path, String format, ExportLayout layout, ExportScope scope) throws IOException {

@@ -52,7 +52,6 @@ public class TabularExportDialog extends JDialog {
     private JTextField emptySubField;
     private JTextField outputDirField;
     private JTextField filenameField;
-    private JCheckBox keepOpenCheck;
 
     private JPanel topContainer;
     private JPanel csvOptionsPanel;
@@ -107,8 +106,6 @@ public class TabularExportDialog extends JDialog {
         this.config = ExportConfig.loadEffective(projectRoot, exporters);
         initUi();
         applyConfigToUi();
-        keepOpenCheck.setSelected(ExportConfig.loadKeepWindowOpen());
-        keepOpenCheck.addActionListener(e -> saveKeepOpenPreference());
         UiUtils.installEscapeClose(this);
         setResizable(true);
         setMinimumSize(new Dimension(820, 180));
@@ -178,7 +175,7 @@ public class TabularExportDialog extends JDialog {
         //~ UiUtils.apply(advancedToggleBtn, Messages.get("dialog.button.hideAdvanced"));
         //~ advancedToggleBtn.addActionListener(e -> updateDynamicControls());
         advancedToggleBtn = new JToggleButton();
-        advancedToggleBtn.setSelected(ExportConfig.loadShowAdvancedOptions());
+        advancedToggleBtn.setSelected(ExportConfig.resolveInitialShowAdvanced());
         applyButtonText(advancedToggleBtn, Messages.get(
             advancedToggleBtn.isSelected() ? "dialog.button.hideAdvanced" : "dialog.button.showAdvanced"));
         advancedToggleBtn.addActionListener(e -> {
@@ -254,9 +251,10 @@ public class TabularExportDialog extends JDialog {
         JPanel leftBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JButton varsBtn = UiUtils.button(Messages.get("dialog.button.variables"));
         varsBtn.addActionListener(e -> showVariablesDialog());
-        keepOpenCheck = UiUtils.checkBox(Messages.get("dialog.opt.keepOpen"));
+        JButton prefsBtn = UiUtils.button(Messages.get("dialog.button.preferences"));
+        prefsBtn.addActionListener(e -> new PreferencesDialog(this).setVisible(true));
         leftBar.add(varsBtn);
-        leftBar.add(keepOpenCheck);
+        leftBar.add(prefsBtn);
 
         JPanel rightBar = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         JButton saveProfileBtn = UiUtils.button(Messages.get("dialog.button.saveProfile"));
@@ -353,14 +351,6 @@ public class TabularExportDialog extends JDialog {
     private void saveShowAdvancedPreference() {
         try {
             ExportConfig.saveShowAdvancedOptions(advancedToggleBtn.isSelected());
-        } catch (Exception ex) {
-            showError(Messages.format("msg.configSaveError", ex.getMessage()));
-        }
-    }
-
-    private void saveKeepOpenPreference() {
-        try {
-            ExportConfig.saveKeepWindowOpen(keepOpenCheck.isSelected());
         } catch (Exception ex) {
             showError(Messages.format("msg.configSaveError", ex.getMessage()));
         }
@@ -600,7 +590,7 @@ public class TabularExportDialog extends JDialog {
             return;
         }
 
-        if (dirty) {
+        if (dirty && ExportConfig.loadMonitorProfileChanges()) {
             int choice = ChoiceDialog.show(
                 this,
                 Messages.plain("profile.unsaved.title"),
@@ -952,7 +942,7 @@ public class TabularExportDialog extends JDialog {
                 File folder = Files.isDirectory(result.outputPath) ? result.outputPath.toFile() : result.outputPath.getParent().toFile();
                 openDesktop(folder);
             }
-            if (!keepOpenCheck.isSelected()) dispose();
+            if (!ExportConfig.loadKeepWindowOpen()) dispose();
         } catch (ExportValidationException ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), Messages.plain("msg.invalidInputTitle"), JOptionPane.WARNING_MESSAGE);
         } catch (Exception ex) {
