@@ -63,6 +63,7 @@ public class ExportConfig {
     private final CsvOptions csvOptions = new CsvOptions();
     private final TextOptions textOptions = new TextOptions();
     private final XliffOptions xliffOptions = new XliffOptions();
+    private final Map<String, String> customOptions = new LinkedHashMap<>();
 
     private static List<ColumnSpec> createDefaultColumnSpecs(Set<ExportField> enabled) {
         List<ColumnSpec> list = new ArrayList<>();
@@ -322,6 +323,13 @@ public class ExportConfig {
         if (p.containsKey(prefix + "xliff.rainbowApprovedOnly")) xliffOptions.setRainbowApprovedOnly(Boolean.parseBoolean(p.getProperty(prefix + "xliff.rainbowApprovedOnly").trim()));
         if (p.containsKey(prefix + "xliff.translatedState")) xliffOptions.setTranslatedState(p.getProperty(prefix + "xliff.translatedState"));
         if (p.containsKey(prefix + "xliff.translatedStateQualifier")) xliffOptions.setTranslatedStateQualifier(p.getProperty(prefix + "xliff.translatedStateQualifier"));
+
+        String customPrefix = prefix + "custom.";
+        for (String name : p.stringPropertyNames()) {
+            if (name.startsWith(customPrefix)) {
+                customOptions.put(name.substring(customPrefix.length()), p.getProperty(name));
+            }
+        }
     }
 
     public void saveProfileTo(Path path) throws IOException {
@@ -367,6 +375,9 @@ public class ExportConfig {
         p.setProperty(pref + "xliff.rainbowApprovedOnly", Boolean.toString(xliffOptions.isRainbowApprovedOnly()));
         p.setProperty(pref + "xliff.translatedState", xliffOptions.getTranslatedState());
         p.setProperty(pref + "xliff.translatedStateQualifier", xliffOptions.getTranslatedStateQualifier());
+        for (Map.Entry<String, String> entry : customOptions.entrySet()) {
+            p.setProperty(pref + "custom." + entry.getKey(), entry.getValue());
+        }
         writeProperties(path, p);
     }
 
@@ -422,4 +433,20 @@ public class ExportConfig {
     public CsvOptions getCsvOptions() { return csvOptions; }
     public TextOptions getTextOptions() { return textOptions; }
     public XliffOptions getXliffOptions() { return xliffOptions; }
+
+    public String getCustomOption(String key, String defaultValue) {
+        return customOptions.getOrDefault(key, defaultValue);
+    }
+
+    public void setCustomOption(String key, String value) {
+        if (value == null) {
+            customOptions.remove(key);
+        } else {
+            customOptions.put(key, value);
+        }
+    }
+
+    public Map<String, String> getCustomOptions() {
+        return Collections.unmodifiableMap(customOptions);
+    }
 }

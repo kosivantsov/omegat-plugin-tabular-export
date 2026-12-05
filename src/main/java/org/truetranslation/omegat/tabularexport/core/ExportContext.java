@@ -81,4 +81,13 @@ public final class ExportContext {
     public ExportConfig getConfig() { return config; }
     public void addNotice(FallbackNotice notice) { extraNotices.add(notice); }
     public List<FallbackNotice> getExtraNotices() { return Collections.unmodifiableList(extraNotices); }
+
+    public String getCustomOption(String key, String defaultValue) {
+        return config != null ? config.getCustomOption(key, defaultValue) : defaultValue;
+    }
+
+    public boolean getCustomBooleanOption(String key, boolean defaultValue) {
+        String val = getCustomOption(key, Boolean.toString(defaultValue));
+        return Boolean.parseBoolean(val);
+    }
 }

@@ -6,6 +6,8 @@ import org.truetranslation.omegat.tabularexport.Mnemonic;
 import org.truetranslation.omegat.tabularexport.config.ExportConfig;
 import org.truetranslation.omegat.tabularexport.core.ExportService;
 import org.truetranslation.omegat.tabularexport.core.ExportValidationException;
+import org.truetranslation.omegat.tabularexport.export.ExporterOption;
+//~ import org.truetranslation.omegat.tabularexport.export.ExporterRegistry; 
 import org.truetranslation.omegat.tabularexport.export.TabularExporter;
 import org.truetranslation.omegat.tabularexport.model.*;
 
@@ -58,6 +60,8 @@ public class TabularExportDialog extends JDialog {
     private JPanel txtOptionsPanel;
     private JPanel sheetOptionsPanel;
     private JPanel xliffOptionsPanel;
+    private JPanel customOptionsPanel;
+    private final Map<String, JComponent> customOptionControls = new LinkedHashMap<>();
     private JPanel colPanel;
 
     private JTextField csvSepField;
@@ -206,6 +210,8 @@ public class TabularExportDialog extends JDialog {
         txtOptionsPanel = buildTxtOptionsPanel();
         sheetOptionsPanel = buildSheetOptionsPanel();
         xliffOptionsPanel = buildXliffOptionsPanel();
+        customOptionsPanel = new JPanel();
+        customOptionsPanel.setLayout(new BoxLayout(customOptionsPanel, BoxLayout.Y_AXIS));
 
         advancedPanel.add(advForm);
         advancedPanel.add(Box.createVerticalStrut(6));
@@ -213,6 +219,7 @@ public class TabularExportDialog extends JDialog {
         advancedPanel.add(txtOptionsPanel);
         advancedPanel.add(sheetOptionsPanel);
         advancedPanel.add(xliffOptionsPanel);
+        advancedPanel.add(customOptionsPanel);
 
         topContainer.add(basicForm);
         topContainer.add(advancedPanel);
@@ -831,11 +838,27 @@ public class TabularExportDialog extends JDialog {
         rangeRowPanel.setVisible(scopeCombo.getSelectedItem() == ExportScope.RANGE);
         advancedPanel.setVisible(showAdv);
         colPanel.setVisible(showAdv && !isXliff);
+        TabularExporter activeExporter = fmt != null ? exporters.get(fmt.toLowerCase()) : null;
+        boolean showHeaders = activeExporter == null || activeExporter.supportsColumnHeaders();
+        javax.swing.table.TableColumn headerCol = columnTable.getColumnModel().getColumn(1);
+        if (showHeaders) {
+            headerCol.setMinWidth(15);
+            headerCol.setMaxWidth(Integer.MAX_VALUE);
+            headerCol.setPreferredWidth(180);
+        } else {
+            headerCol.setMinWidth(0);
+            headerCol.setMaxWidth(0);
+            headerCol.setPreferredWidth(0);
+        }
 
         csvOptionsPanel.setVisible(isCsv);
         txtOptionsPanel.setVisible(isTxt);
         sheetOptionsPanel.setVisible(isSheet);
         xliffOptionsPanel.setVisible(isXliff);
+
+        TabularExporter activeExp = fmt != null ? exporters.get(fmt.toLowerCase()) : null;
+        columnTableModel.setSupportedFields(activeExp != null ? activeExp.getSupportedFields() : null);
+        rebuildCustomOptionsPanel(activeExp);
 
         tagModeRowPanel.setVisible(!isXliff);
         placeholderRowPanel.setVisible(!isXliff && tagModeCombo.getSelectedItem() == TagMode.PLACEHOLDER);
@@ -962,78 +985,197 @@ public class TabularExportDialog extends JDialog {
         }
     }
 
+    private void rebuildCustomOptionsPanel(TabularExporter exporter) {
+        customOptionsPanel.removeAll();
+        customOptionControls.clear();
+        List<ExporterOption> opts = exporter != null ? exporter.getCustomOptions() : Collections.emptyList();
+        if (opts == null || opts.isEmpty()) {
+            customOptionsPanel.setVisible(false);
+            customOptionsPanel.revalidate();
+            return;
+        }
+        customOptionsPanel.setBorder(BorderFactory.createTitledBorder(exporter.getLabel()));
+        Map<String, JComponent> rowPanels = new LinkedHashMap<>();
+        for (ExporterOption opt : opts) {
+            String val = config.getCustomOption(opt.getKey(), opt.getDefaultValue());
+            config.setCustomOption(opt.getKey(), val);
+            JPanel row;
+            if (opt.getType() == ExporterOption.Type.BOOLEAN) {
+                JCheckBox cb = new JCheckBox(opt.getLabel(), Boolean.parseBoolean(val));
+                cb.addActionListener(e -> {
+                    config.setCustomOption(opt.getKey(), Boolean.toString(cb.isSelected()));
+                    markDirty();
+                    updateCustomOptionsVisibility(opts, rowPanels);
+                });
+                row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 2));
+                row.add(cb);
+                row.setMaximumSize(new Dimension(Integer.MAX_VALUE, ROW_HEIGHT + 4));
+                customOptionControls.put(opt.getKey(), cb);
+            } else if (opt.getType() == ExporterOption.Type.CHOICE) {
+                JComboBox<String> combo = new JComboBox<>(opt.getChoices().toArray(new String[0]));
+                combo.setSelectedItem(val);
+                combo.addActionListener(e -> {
+                    Object sel = combo.getSelectedItem();
+                    config.setCustomOption(opt.getKey(), sel != null ? sel.toString() : "");
+                    markDirty();
+                    updateCustomOptionsVisibility(opts, rowPanels);
+                });
+                row = labeledSimpleRow(opt.getLabel(), combo);
+                customOptionControls.put(opt.getKey(), combo);
+            } else {
+                JTextField tf = new JTextField(val);
+                tf.getDocument().addDocumentListener(new DocumentListener() {
+                    private void ch() {
+                        config.setCustomOption(opt.getKey(), tf.getText());
+                        markDirty();
+                        updateCustomOptionsVisibility(opts, rowPanels);
+                    }
+                    @Override public void insertUpdate(DocumentEvent e) { ch(); }
+                    @Override public void removeUpdate(DocumentEvent e) { ch(); }
+                    @Override public void changedUpdate(DocumentEvent e) { ch(); }
+                });
+                row = labeledSimpleRow(opt.getLabel(), tf);
+                customOptionControls.put(opt.getKey(), tf);
+            }
+            customOptionsPanel.add(row);
+            rowPanels.put(opt.getKey(), row);
+        }
+        customOptionsPanel.setVisible(true);
+        updateCustomOptionsVisibility(opts, rowPanels);
+    }
+
+    private void updateCustomOptionsVisibility(List<ExporterOption> opts, Map<String, JComponent> rowPanels) {
+        for (ExporterOption opt : opts) {
+            JComponent row = rowPanels.get(opt.getKey());
+            if (row == null) continue;
+            String depKey = opt.getVisibleWhenKey();
+            if (depKey == null || opt.getVisibleWhenValues().isEmpty()) {
+                row.setVisible(true);
+                continue;
+            }
+            String depDefault = "";
+            for (ExporterOption o : opts) {
+                if (depKey.equals(o.getKey())) { depDefault = o.getDefaultValue(); break; }
+            }
+            row.setVisible(opt.getVisibleWhenValues().contains(config.getCustomOption(depKey, depDefault)));
+        }
+        customOptionsPanel.revalidate();
+        customOptionsPanel.repaint();
+        Window w = SwingUtilities.getWindowAncestor(customOptionsPanel);
+        if (w != null) w.pack();
+    }
+
+    private JPanel labeledSimpleRow(String labelText, JComponent field) {
+        JPanel row = new JPanel(new BorderLayout(8, 0));
+        row.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+        JLabel lbl = new JLabel(labelText);
+        lbl.setLabelFor(field);
+        lbl.setPreferredSize(new Dimension(labelColWidth, ROW_HEIGHT));
+        field.setPreferredSize(new Dimension(field.getPreferredSize().width, ROW_HEIGHT));
+        row.add(lbl, BorderLayout.WEST);
+        row.add(field, BorderLayout.CENTER);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, ROW_HEIGHT + 4));
+        return row;
+    }
+
     private static final class ColumnTableModel extends AbstractTableModel {
+        private final String[] cols = {
+            Messages.plain("dialog.table.col.field"),
+            Messages.plain("dialog.table.col.header"),
+            Messages.plain("dialog.table.col.enabled")
+        };
         private List<ColumnSpec> specs;
+        private List<ColumnSpec> visibleSpecs;
+        private Set<ExportField> supportedFields;
         private final Runnable onChange;
 
         ColumnTableModel(List<ColumnSpec> specs, Runnable onChange) {
             this.specs = new ArrayList<>(specs);
             this.onChange = onChange;
+            rebuildVisible();
         }
 
         void setSpecs(List<ColumnSpec> specs) {
             this.specs = new ArrayList<>(specs);
+            rebuildVisible();
             fireTableDataChanged();
         }
 
-        List<ColumnSpec> getSpecs() {
-            return new ArrayList<>(specs);
-        }
-
-        void setAllEnabled(boolean enabled) {
-            for (ColumnSpec s : specs) s.setEnabled(enabled);
+        void setSupportedFields(Set<ExportField> supportedFields) {
+            if (Objects.equals(this.supportedFields, supportedFields)) return;
+            this.supportedFields = supportedFields;
+            rebuildVisible();
             fireTableDataChanged();
         }
 
-        void swap(int i, int j) {
-            Collections.swap(specs, i, j);
-            fireTableRowsUpdated(Math.min(i, j), Math.max(i, j));
-        }
-
-        @Override public int getRowCount() { return specs.size(); }
-        @Override public int getColumnCount() { return 3; }
-
-        @Override
-        public String getColumnName(int col) {
-            switch (col) {
-                case 0: return Messages.plain("dialog.table.col.field");
-                case 1: return Messages.plain("dialog.table.col.header");
-                case 2: return Messages.plain("dialog.table.col.enabled");
-                default: return "";
+        private void rebuildVisible() {
+            if (supportedFields == null) {
+                visibleSpecs = specs;
+            } else {
+                visibleSpecs = new ArrayList<>();
+                for (ColumnSpec s : specs) {
+                    if (supportedFields.contains(s.getField())) {
+                        visibleSpecs.add(s);
+                    }
+                }
             }
         }
 
-        @Override
-        public Class<?> getColumnClass(int col) {
-            return col == 2 ? Boolean.class : String.class;
+        List<ColumnSpec> getSpecs() { return specs; }
+
+        void setAllEnabled(boolean enabled) {
+            for (ColumnSpec s : visibleSpecs) s.setEnabled(enabled);
+            fireTableDataChanged();
         }
 
-        @Override
-        public boolean isCellEditable(int row, int col) {
-            return col == 1 || col == 2;
+        void swap(int row, int target) {
+            if (row < 0 || row >= visibleSpecs.size() || target < 0 || target >= visibleSpecs.size()) return;
+            ColumnSpec a = visibleSpecs.get(row);
+            ColumnSpec b = visibleSpecs.get(target);
+            int ia = specs.indexOf(a);
+            int ib = specs.indexOf(b);
+            if (ia >= 0 && ib >= 0) {
+                Collections.swap(specs, ia, ib);
+            }
+            rebuildVisible();
+            fireTableDataChanged();
         }
+
+        void move(int row, int delta) {
+            int target = row + delta;
+            if (target < 0 || target >= visibleSpecs.size()) return;
+            ColumnSpec a = visibleSpecs.get(row);
+            ColumnSpec b = visibleSpecs.get(target);
+            int ia = specs.indexOf(a);
+            int ib = specs.indexOf(b);
+            if (ia >= 0 && ib >= 0) {
+                Collections.swap(specs, ia, ib);
+            }
+            rebuildVisible();
+            fireTableDataChanged();
+        }
+
+        @Override public int getRowCount() { return visibleSpecs.size(); }
+        @Override public int getColumnCount() { return cols.length; }
+        @Override public String getColumnName(int col) { return cols[col]; }
+        @Override public Class<?> getColumnClass(int col) { return col == 2 ? Boolean.class : String.class; }
+        @Override public boolean isCellEditable(int row, int col) { return col == 1 || col == 2; }
 
         @Override
         public Object getValueAt(int row, int col) {
-            ColumnSpec s = specs.get(row);
-            switch (col) {
-                case 0: return s.getField().getDefaultHeaderTemplate() + " (" + s.getField().getKey() + ")";
-                case 1: return s.getHeaderTemplate();
-                case 2: return s.isEnabled();
-                default: return "";
-            }
+            ColumnSpec s = visibleSpecs.get(row);
+            if (col == 0) return s.getField().getDisplayName();
+            if (col == 1) return s.getHeaderTemplate();
+            return s.isEnabled();
         }
 
         @Override
-        public void setValueAt(Object val, int row, int col) {
-            ColumnSpec s = specs.get(row);
-            if (col == 1 && val != null) {
-                s.setHeaderTemplate(val.toString());
-                onChange.run();
-            } else if (col == 2 && val instanceof Boolean) {
-                s.setEnabled((Boolean) val);
-                onChange.run();
-            }
+        public void setValueAt(Object aValue, int row, int col) {
+            ColumnSpec s = visibleSpecs.get(row);
+            if (col == 1) s.setHeaderTemplate(Objects.toString(aValue, ""));
+            else if (col == 2) s.setEnabled(Boolean.TRUE.equals(aValue));
+            fireTableCellUpdated(row, col);
+            onChange.run();
         }
     }
 }

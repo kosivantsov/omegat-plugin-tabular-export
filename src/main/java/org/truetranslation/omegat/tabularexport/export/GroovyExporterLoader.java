@@ -1,11 +1,12 @@
 package org.truetranslation.omegat.tabularexport.export;
 
-import groovy.lang.Binding;
 import groovy.lang.GroovyShell;
 import groovy.lang.Script;
-import org.truetranslation.omegat.tabularexport.core.ExportContext;
-import org.truetranslation.omegat.tabularexport.model.ExportLayout;
+import org.omegat.util.Log;
 import org.omegat.util.StaticUtils;
+import org.truetranslation.omegat.tabularexport.core.ExportContext;
+import org.truetranslation.omegat.tabularexport.model.ExportField;
+import org.truetranslation.omegat.tabularexport.model.ExportLayout;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,7 +20,6 @@ public final class GroovyExporterLoader {
     }
 
     public static List<TabularExporter> loadAll(Path projectRoot) {
-        org.omegat.util.Log.log("TabularExport: loadAll called, projectRoot=" + projectRoot);
         Map<String, TabularExporter> discovered = new LinkedHashMap<>();
         String configDir = StaticUtils.getConfigDir();
         Path globalDir = (configDir != null && !configDir.isEmpty())
@@ -33,23 +33,18 @@ public final class GroovyExporterLoader {
     }
 
     private static void scanDir(Path dir, Map<String, TabularExporter> out) {
-        System.err.println("[TabularExport] Scanning Groovy exporters in: " + dir);
-        org.omegat.util.Log.log("TabularExport: scanning " + dir + " (exists=" + Files.isDirectory(dir) + ")");
         if (!Files.isDirectory(dir)) return;
         try (Stream<Path> stream = Files.list(dir)) {
             stream.filter(p -> p.toString().endsWith(".groovy")).forEach(p -> {
                 try {
                     TabularExporter exp = loadScript(p);
-                    System.err.println("[TabularExport] Loaded Groovy exporter: " + (exp != null ? exp.getId() : "null") + " from " + p);
                     if (exp != null) out.put(exp.getId(), exp);
                 } catch (Throwable t) {
-                    System.err.println("[TabularExport] Failed to load " + p + ": " + t);
-                    org.omegat.util.Log.log(t);
-                    t.printStackTrace(System.err);
+                    Log.log(t);
                 }
             });
         } catch (IOException e) {
-            e.printStackTrace(System.err);
+            Log.log(e);
         }
     }
 
@@ -64,6 +59,7 @@ public final class GroovyExporterLoader {
         String id = Objects.toString(meta.get("id"), scriptPath.getFileName().toString());
         String label = Objects.toString(meta.get("label"), id);
         String ext = Objects.toString(meta.get("extension"), "txt");
+
         Set<ExportLayout> layouts = EnumSet.noneOf(ExportLayout.class);
         Object layoutsObj = meta.get("layouts");
         if (layoutsObj instanceof Collection) {
@@ -73,11 +69,18 @@ public final class GroovyExporterLoader {
         }
         if (layouts.isEmpty()) layouts.add(ExportLayout.FLAT);
 
+        Set<ExportField> supportedFields = parseSupportedFields(meta.get("fields"));
+        List<ExporterOption> customOptions = parseCustomOptions(meta.get("options"));
+        boolean supportsHeaders = meta.get("headers") == null || Boolean.parseBoolean(String.valueOf(meta.get("headers")));
+
         return new TabularExporter() {
             @Override public String getId() { return id; }
             @Override public String getLabel() { return label; }
             @Override public String getExtension() { return ext; }
+            @Override public boolean supportsColumnHeaders() { return supportsHeaders; }
             @Override public Set<ExportLayout> getSupportedLayouts() { return layouts; }
+            @Override public Set<ExportField> getSupportedFields() { return supportedFields; }
+            @Override public List<ExporterOption> getCustomOptions() { return customOptions; }
             @Override public void export(ExportContext ctx) throws IOException {
                 try {
                     script.invokeMethod("export", ctx);
@@ -86,5 +89,68 @@ public final class GroovyExporterLoader {
                 }
             }
         };
+    }
+
+    private static Set<ExportField> parseSupportedFields(Object fieldsObj) {
+        if (!(fieldsObj instanceof Collection)) return null;
+        Set<ExportField> fields = EnumSet.noneOf(ExportField.class);
+        for (Object item : (Collection<?>) fieldsObj) {
+            if (item == null) continue;
+            String raw = item.toString().trim();
+            Optional<ExportField> byKey = ExportField.fromKey(raw);
+            if (byKey.isPresent()) {
+                fields.add(byKey.get());
+            } else {
+                try {
+                    fields.add(ExportField.valueOf(raw.toUpperCase()));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        return fields.isEmpty() ? null : Collections.unmodifiableSet(fields);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<ExporterOption> parseCustomOptions(Object optionsObj) {
+        if (!(optionsObj instanceof Collection)) return Collections.emptyList();
+        List<ExporterOption> list = new ArrayList<>();
+        for (Object item : (Collection<?>) optionsObj) {
+            if (!(item instanceof Map)) continue;
+            Map<String, Object> m = (Map<String, Object>) item;
+            String key = Objects.toString(m.get("key"), "").trim();
+            if (key.isEmpty()) continue;
+            String typeStr = Objects.toString(m.get("type"), "string").trim().toUpperCase();
+            ExporterOption.Type type;
+            try {
+                type = ExporterOption.Type.valueOf(typeStr);
+            } catch (IllegalArgumentException e) {
+                type = ExporterOption.Type.STRING;
+            }
+            String optLabel = Objects.toString(m.get("label"), key);
+            String defVal = m.containsKey("default") && m.get("default") != null ? m.get("default").toString() : "";
+            List<String> choices = new ArrayList<>();
+            Object choicesObj = m.get("choices");
+            if (choicesObj instanceof Collection) {
+                for (Object c : (Collection<?>) choicesObj) {
+                    if (c != null) choices.add(c.toString());
+                }
+            }
+            String visKey = null;
+            List<String> visValues = new ArrayList<>();
+            Object visObj = m.get("visibleWhen");
+            if (visObj instanceof Map) {
+                Map<?, ?> vm = (Map<?, ?>) visObj;
+                visKey = Objects.toString(vm.get("key"), "").trim();
+                if (visKey.isEmpty()) visKey = null;
+                Object valsObj = vm.get("values");
+                if (valsObj instanceof Collection) {
+                    for (Object v : (Collection<?>) valsObj) {
+                        if (v != null) visValues.add(v.toString());
+                    }
+                }
+            }
+            list.add(new ExporterOption(key, type, optLabel, defVal, choices, visKey, visValues));
+        }
+        return Collections.unmodifiableList(list);
     }
 }
