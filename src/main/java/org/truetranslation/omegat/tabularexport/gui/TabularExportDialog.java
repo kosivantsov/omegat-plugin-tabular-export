@@ -876,7 +876,9 @@ public class TabularExportDialog extends JDialog {
 
         txtCustomSepRow.setVisible(txtSepModeCombo.getSelectedItem() == TextOptions.SeparatorMode.CUSTOM);
 
-        boolean hasFilter = Core.getEditor() != null && Core.getEditor().getFilter() != null;
+        var filter = Core.getEditor() != null ? Core.getEditor().getFilter() : null;
+        boolean hasFilter = filter != null
+            && !filter.getClass().getName().startsWith("org.omegat.gui.editor.EditorSettings");
         onlyFilteredRowPanel.setVisible(hasFilter);
         if (!hasFilter) onlyFilteredCheck.setSelected(false);
 

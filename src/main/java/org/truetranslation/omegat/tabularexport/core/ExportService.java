@@ -45,7 +45,7 @@ public class ExportService {
     }
 
     public Map<String, TabularExporter> getAvailableExporters(Path projectRoot) {
-        Map<String, TabularExporter> map = new LinkedHashMap<>();
+        Map<String, TabularExporter> map = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         register(map, CsvTsvExporter.csv());
         register(map, CsvTsvExporter.tsv());
         register(map, new XlsxExporter());
