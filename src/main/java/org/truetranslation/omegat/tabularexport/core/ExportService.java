@@ -85,7 +85,8 @@ public class ExportService {
                 Messages.format("fallback.exporterMissing", config.getFormat(), exporter.getId())));
         }
 
-        if (!exporter.getSupportedFields().isEmpty() && enabledSpecs.isEmpty()) {
+        boolean requiresColumns = exporter.getSupportedFields() == null || !exporter.getSupportedFields().isEmpty();
+        if (requiresColumns && enabledSpecs.isEmpty()) {
             throw new ExportValidationException(Messages.plain("msg.noColumnsSelected"));
         }
 
