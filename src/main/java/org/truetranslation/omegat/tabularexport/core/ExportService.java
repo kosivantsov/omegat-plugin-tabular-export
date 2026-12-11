@@ -28,11 +28,13 @@ public class ExportService {
         public final int skippedTagOnlyCount;
         public final Path outputPath;
         public final List<FallbackNotice> fallbacks;
+        public final String extraInfoHtml;
 
         public ExportResult(
             int exportedSegments, int translatedCount, int untranslatedCount,
             int emptyCount, int skippedTagOnlyCount,
-            Path outputPath, List<FallbackNotice> fallbacks
+            Path outputPath, List<FallbackNotice> fallbacks,
+            String extraInfoHtml
         ) {
             this.exportedSegments = exportedSegments;
             this.translatedCount = translatedCount;
@@ -41,6 +43,7 @@ public class ExportService {
             this.skippedTagOnlyCount = skippedTagOnlyCount;
             this.outputPath = outputPath;
             this.fallbacks = fallbacks;
+            this.extraInfoHtml = extraInfoHtml;
         }
     }
 
@@ -72,9 +75,6 @@ public class ExportService {
         String tgtLangFull = props.getTargetLanguage().toString();
 
         List<ColumnSpec> enabledSpecs = config.getEnabledColumnSpecs();
-        if (!"xliff".equalsIgnoreCase(config.getFormat()) && enabledSpecs.isEmpty()) {
-            throw new ExportValidationException(Messages.plain("msg.noColumnsSelected"));
-        }
 
         List<FallbackNotice> fallbacks = new ArrayList<>();
         Map<String, TabularExporter> exporters = getAvailableExporters(projectRoot);
@@ -83,6 +83,10 @@ public class ExportService {
             exporter = exporters.get("tsv");
             fallbacks.add(new FallbackNotice("EXPORTER_MISSING",
                 Messages.format("fallback.exporterMissing", config.getFormat(), exporter.getId())));
+        }
+
+        if (!exporter.getSupportedFields().isEmpty() && enabledSpecs.isEmpty()) {
+            throw new ExportValidationException(Messages.plain("msg.noColumnsSelected"));
         }
 
         ExportLayout effectiveLayout = config.getLayout();
@@ -160,7 +164,8 @@ public class ExportService {
 
         return new ExportResult(
             extracted.rows.size(), translated, untranslated, empty,
-            extracted.skippedTagOnlySegments.size(), outputPath, fallbacks
+            extracted.skippedTagOnlySegments.size(), outputPath, fallbacks,
+            ctx.getExtraInfoHtml()
         );
     }
 }

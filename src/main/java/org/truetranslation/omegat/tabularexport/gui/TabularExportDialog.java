@@ -878,9 +878,15 @@ public class TabularExportDialog extends JDialog {
 
         var filter = Core.getEditor() != null ? Core.getEditor().getFilter() : null;
         boolean hasFilter = filter != null
-            && !filter.getClass().getName().startsWith("org.omegat.gui.editor.EditorSettings");
+            && !filter.getClass().getName().startsWith("org.omegat.gui.editor.EditorSettings")
+            && (activeExp == null || activeExp.supportsEditorFilter());
         onlyFilteredRowPanel.setVisible(hasFilter);
         if (!hasFilter) onlyFilteredCheck.setSelected(false);
+
+        boolean hasFields = activeExp == null
+            || activeExp.getSupportedFields() == null
+            || !activeExp.getSupportedFields().isEmpty();
+        colPanel.setVisible(showAdv && !isXliff && hasFields);
 
         sheetMasterCheck.setVisible(layoutCombo.getSelectedItem() == ExportLayout.MULTI_SHEET);
         xliffFilenameMarkerCheck.setVisible(layoutCombo.getSelectedItem() == ExportLayout.FLAT);
@@ -940,6 +946,9 @@ public class TabularExportDialog extends JDialog {
             msg.append(Messages.format("msg.exportStatsHtml",
                 result.translatedCount, result.untranslatedCount,
                 result.emptyCount, result.skippedTagOnlyCount));
+            if (result.extraInfoHtml != null && !result.extraInfoHtml.isEmpty()) {
+                msg.append(result.extraInfoHtml);
+            }
             if (!result.fallbacks.isEmpty()) {
                 msg.append("<br><br><b>").append(escapeHtml(Messages.plain("msg.fallbackHeader"))).append("</b>");
                 for (FallbackNotice n : result.fallbacks) {

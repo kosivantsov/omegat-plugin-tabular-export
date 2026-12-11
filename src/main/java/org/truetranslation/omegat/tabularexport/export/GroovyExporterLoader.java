@@ -72,12 +72,15 @@ public final class GroovyExporterLoader {
         Set<ExportField> supportedFields = parseSupportedFields(meta.get("fields"));
         List<ExporterOption> customOptions = parseCustomOptions(meta.get("options"));
         boolean supportsHeaders = meta.get("headers") == null || Boolean.parseBoolean(String.valueOf(meta.get("headers")));
+        boolean supportsEdFilter = meta.get("editorFilter") == null
+            || Boolean.parseBoolean(String.valueOf(meta.get("editorFilter")));
 
         return new TabularExporter() {
             @Override public String getId() { return id; }
             @Override public String getLabel() { return label; }
             @Override public String getExtension() { return ext; }
             @Override public boolean supportsColumnHeaders() { return supportsHeaders; }
+            @Override public boolean supportsEditorFilter() { return supportsEdFilter; }
             @Override public Set<ExportLayout> getSupportedLayouts() { return layouts; }
             @Override public Set<ExportField> getSupportedFields() { return supportedFields; }
             @Override public List<ExporterOption> getCustomOptions() { return customOptions; }
@@ -107,6 +110,8 @@ public final class GroovyExporterLoader {
                 }
             }
         }
+        //~ return fields.isEmpty() ? null : Collections.unmodifiableSet(fields);
+        if (((Collection<?>) fieldsObj).isEmpty()) return Collections.emptySet();
         return fields.isEmpty() ? null : Collections.unmodifiableSet(fields);
     }
 

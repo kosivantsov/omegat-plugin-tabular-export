@@ -26,4 +26,8 @@ public interface TabularExporter {
     default boolean supportsColumnHeaders() {
         return true;
     }
+
+    default boolean supportsEditorFilter() {
+        return true;
+    }
 }

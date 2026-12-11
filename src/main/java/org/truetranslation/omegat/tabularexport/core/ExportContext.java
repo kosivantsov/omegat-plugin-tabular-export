@@ -42,6 +42,7 @@ public final class ExportContext {
     private final ExportLayout layout;
     private final ExportConfig config;
     private final List<FallbackNotice> extraNotices = new ArrayList<>();
+    private String extraInfoHtml = "";
 
     public ExportContext(
         String projectName, String sourceLang, String targetLang,
@@ -89,5 +90,11 @@ public final class ExportContext {
     public boolean getCustomBooleanOption(String key, boolean defaultValue) {
         String val = getCustomOption(key, Boolean.toString(defaultValue));
         return Boolean.parseBoolean(val);
+    }
+
+    public String getExtraInfoHtml() { return extraInfoHtml; }
+
+    public void setExtraInfoHtml(String extraInfoHtml) {
+        this.extraInfoHtml = extraInfoHtml != null ? extraInfoHtml : "";
     }
 }
