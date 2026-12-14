@@ -9,7 +9,9 @@ import org.omegat.core.data.ProtectedPart
 import org.omegat.core.data.SourceTextEntry
 import org.omegat.core.statistics.Statistics
 import org.truetranslation.omegat.tabularexport.core.ExportContext
+import org.truetranslation.omegat.tabularexport.model.ExportField
 import org.truetranslation.omegat.tabularexport.model.ExportLayout
+import org.truetranslation.omegat.tabularexport.model.ExportRow
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -91,6 +93,11 @@ void export(ExportContext ctx) throws IOException {
 
     Pattern pattern = compileRegex(regex, caseSensitive)
 
+    Map<Integer, SourceTextEntry> entryByNum = [:]
+    for (SourceTextEntry ste : project.getAllEntries()) {
+        entryByNum[ste.entryNum()] = ste
+    }
+
     Map<String, Object> baseSummary = [
         "Regular expression"     : regex,
         "Case sensitive"         : caseSensitive ? "yes" : "no",
@@ -108,35 +115,35 @@ void export(ExportContext ctx) throws IOException {
         Path outDir = ctx.getOutputPath()
         Files.createDirectories(outDir)
         int fileCount = 0
-        for (def fi : project.getProjectFiles()) {
-            List<Map> fileResults = countEntries(
-                project, fi.entries, fields, reportStatuses,
+        ctx.getRowsByFile().each { String filePath, List<ExportRow> fileRows ->
+            List<Map> fileResults = countRows(
+                project, entryByNum, fileRows, fields, reportStatuses,
                 authorLower, afterMillis, beforeMillis, pattern
             )
             Map<String, Object> fileSummary = new LinkedHashMap<>(baseSummary)
-            fileSummary["Source file"] = fi.filePath
-            Path csvPath = outDir.resolve(fi.filePath + ".csv")
+            fileSummary["Source file"] = filePath
+            Path csvPath = outDir.resolve(filePath + ".csv")
             if (csvPath.getParent() != null) {
                 Files.createDirectories(csvPath.getParent())
             }
             writeCsv(csvPath, fileSummary, fileResults)
             if (alsoXlsx) {
-                Path xlsxPath = outDir.resolve(fi.filePath + ".xlsx")
+                Path xlsxPath = outDir.resolve(filePath + ".xlsx")
                 writeXlsx(xlsxPath, fileSummary, fileResults)
             }
             fileCount++
         }
-        List<Map> totalResults = countEntries(
-            project, project.getAllEntries(), fields, reportStatuses,
+        List<Map> totalResults = countRows(
+            project, entryByNum, ctx.getRows(), fields, reportStatuses,
             authorLower, afterMillis, beforeMillis, pattern
         )
         ctx.setExtraInfoHtml(
-            "<p>Wrote per-file reports for " + fileCount + " source file(s). Project totals:</p>" +
+            "<p>Wrote per-file reports for " + fileCount + " source file(s). Scope totals:</p>" +
             buildHtmlTable(totalResults)
         )
     } else {
-        List<Map> results = countEntries(
-            project, project.getAllEntries(), fields, reportStatuses,
+        List<Map> results = countRows(
+            project, entryByNum, ctx.getRows(), fields, reportStatuses,
             authorLower, afterMillis, beforeMillis, pattern
         )
         Path csvPath = ctx.getOutputPath()
@@ -153,8 +160,8 @@ void export(ExportContext ctx) throws IOException {
     }
 }
 
-List<Map> countEntries(
-    IProject project, List<SourceTextEntry> entries,
+List<Map> countRows(
+    IProject project, Map<Integer, SourceTextEntry> entryByNum, List<ExportRow> rows,
     List<String> fields, List<String> reportStatuses,
     String authorLower, Long afterMillis, Long beforeMillis, Pattern pattern
 ) {
@@ -178,7 +185,14 @@ List<Map> countEntries(
     List<String> untranslatedStatuses = reportStatuses.findAll { it != "Translated" }
     boolean filterByDate = afterMillis != null || beforeMillis != null
 
-    for (SourceTextEntry ste : entries) {
+    for (ExportRow row : rows) {
+        Integer segNum = null
+        try {
+            segNum = Integer.valueOf(row.get(ExportField.SEG_NUM))
+        } catch (Exception ignored) {}
+        SourceTextEntry ste = segNum != null ? entryByNum[segNum] : null
+        if (ste == null) continue
+
         String source = ste.getSrcText() ?: ""
         if (!source.trim()) continue
 

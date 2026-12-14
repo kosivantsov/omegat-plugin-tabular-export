@@ -88,7 +88,8 @@ public final class GroovyExporterLoader {
                 try {
                     script.invokeMethod("export", ctx);
                 } catch (Exception e) {
-                    throw new IOException("Groovy exporter failed: " + id, e);
+                    String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    throw new IOException("Groovy exporter failed (" + id + "): " + msg, e);
                 }
             }
         };
