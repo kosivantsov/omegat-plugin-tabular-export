@@ -74,6 +74,8 @@ public final class GroovyExporterLoader {
         boolean supportsHeaders = meta.get("headers") == null || Boolean.parseBoolean(String.valueOf(meta.get("headers")));
         boolean supportsEdFilter = meta.get("editorFilter") == null
             || Boolean.parseBoolean(String.valueOf(meta.get("editorFilter")));
+        boolean supportsSubs = meta.get("substitutions") == null
+            || Boolean.parseBoolean(String.valueOf(meta.get("substitutions")));
 
         return new TabularExporter() {
             @Override public String getId() { return id; }
@@ -92,6 +94,7 @@ public final class GroovyExporterLoader {
                     throw new IOException("Groovy exporter failed (" + id + "): " + msg, e);
                 }
             }
+            @Override public boolean supportsTargetSubstitutions() { return supportsSubs; }
         };
     }
 

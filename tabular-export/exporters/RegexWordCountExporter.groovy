@@ -28,6 +28,7 @@ meta = [
     extension   : "csv",
     layouts     : ["FLAT", "PER_FILE"],
     fields      : [],
+    substitutions: false,
     headers     : false,
     editorFilter: false,
     options     : [

@@ -863,16 +863,19 @@ public class TabularExportDialog extends JDialog {
         tagModeRowPanel.setVisible(!isXliff);
         placeholderRowPanel.setVisible(!isXliff && tagModeCombo.getSelectedItem() == TagMode.PLACEHOLDER);
 
+        boolean showSubs = activeExp == null || activeExp.supportsTargetSubstitutions();
         boolean uSub = untranslatedSubCheck.isSelected();
         UiUtils.apply(untranslatedSubCheck,
             Messages.get(uSub ? "dialog.label.untranslatedSub.active" : "dialog.label.untranslatedSub"));
-        untranslatedSubField.setVisible(uSub);
-        insertSourceBtn.setVisible(uSub);
+        untranslatedSubCheck.setVisible(showSubs);
+        untranslatedSubField.setVisible(showSubs && uSub);
+        insertSourceBtn.setVisible(showSubs && uSub);
 
         boolean eSub = emptySubCheck.isSelected();
         UiUtils.apply(emptySubCheck,
             Messages.get(eSub ? "dialog.label.emptySub.active" : "dialog.label.emptySub"));
-        emptySubField.setVisible(eSub);
+        emptySubCheck.setVisible(showSubs);
+        emptySubField.setVisible(showSubs && eSub);
 
         txtCustomSepRow.setVisible(txtSepModeCombo.getSelectedItem() == TextOptions.SeparatorMode.CUSTOM);
 

@@ -30,4 +30,8 @@ public interface TabularExporter {
     default boolean supportsEditorFilter() {
         return true;
     }
+
+    default boolean supportsTargetSubstitutions() {
+        return true;
+    }
 }
