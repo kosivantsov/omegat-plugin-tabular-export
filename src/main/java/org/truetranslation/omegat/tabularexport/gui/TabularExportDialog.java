@@ -254,7 +254,16 @@ public class TabularExportDialog extends JDialog {
         colButtons.add(noneBtn);
         colPanel.add(colButtons, BorderLayout.SOUTH);
 
-        JPanel bottomBar = new JPanel(new BorderLayout());
+        //~ JPanel bottomBar = new JPanel(new BorderLayout());
+        //~ JPanel leftBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        //~ JButton varsBtn = UiUtils.button(Messages.get("dialog.button.variables"));
+        //~ varsBtn.addActionListener(e -> showVariablesDialog());
+        //~ JButton prefsBtn = UiUtils.button(Messages.get("dialog.button.preferences"));
+        //~ prefsBtn.addActionListener(e -> new PreferencesDialog(this).setVisible(true));
+        //~ leftBar.add(varsBtn);
+        //~ leftBar.add(prefsBtn);
+        JPanel bottomBar = new JPanel();
+        bottomBar.setLayout(new BoxLayout(bottomBar, BoxLayout.X_AXIS));
         JPanel leftBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JButton varsBtn = UiUtils.button(Messages.get("dialog.button.variables"));
         varsBtn.addActionListener(e -> showVariablesDialog());
@@ -277,8 +286,11 @@ public class TabularExportDialog extends JDialog {
         rightBar.add(exportBtn);
         rightBar.add(cancelBtn);
 
-        bottomBar.add(leftBar, BorderLayout.WEST);
-        bottomBar.add(rightBar, BorderLayout.EAST);
+        //~ bottomBar.add(leftBar, BorderLayout.WEST);
+        //~ bottomBar.add(rightBar, BorderLayout.EAST);
+        bottomBar.add(leftBar);
+        bottomBar.add(Box.createHorizontalGlue());
+        bottomBar.add(rightBar);
 
         root.add(topContainer, BorderLayout.NORTH);
         root.add(colPanel, BorderLayout.CENTER);
@@ -900,6 +912,7 @@ public class TabularExportDialog extends JDialog {
         topContainer.revalidate();
         topContainer.repaint();
         pack();
+        setMinimumSize(getPreferredSize());
     }
 
     private void browseOutputDir() {
